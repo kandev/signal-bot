@@ -3,6 +3,12 @@ import config
 
 WEB_ENABLED = getattr(config, "WEB_ENABLED", False)
 WEB_SEARCH_ENABLED = getattr(config, "WEB_SEARCH_ENABLED", True)
+WEB_SEARCH_KEYWORDS = getattr(config, "WEB_SEARCH_KEYWORDS", [])
+if not isinstance(WEB_SEARCH_KEYWORDS, (list, tuple)) or any(
+    not isinstance(keyword, str) or not keyword.strip()
+    for keyword in WEB_SEARCH_KEYWORDS
+):
+    raise ValueError("WEB_SEARCH_KEYWORDS must be a list of nonempty strings")
 WEB_SEARCH_URL = getattr(config, "WEB_SEARCH_URL", "http://127.0.0.1:8888")
 WEB_TIMEOUT = getattr(config, "WEB_TIMEOUT", 25.0)
 WEB_MAX_RESULTS = getattr(config, "WEB_MAX_RESULTS", 5)

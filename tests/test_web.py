@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import web_tools
 import ollama
+import intent_router
 from intent_router import detect_intent
 
 class WebTests(unittest.IsolatedAsyncioTestCase):
@@ -22,6 +23,25 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
     def test_routing(self):
         self.assertEqual(detect_intent('/web latest news'), 'web')
         self.assertEqual(detect_intent('read https://example.com'), 'web')
+
+    def test_configured_search_keywords(self):
+        with patch.object(intent_router, 'WEB_SEARCH_KEYWORDS',
+                          ['потърси', 'провери онлайн', 'lookup', 'c++']):
+            for query in ('ПОТЪРСИ Debian', 'Моля, потърси Debian',
+                          'Провери   онлайн Debian', 'lookup Debian',
+                          'c++ documentation', 'потърси Nagios status'):
+                with self.subTest(query=query):
+                    self.assertEqual(detect_intent(query), 'web')
+            for query in ('потърсих Debian', 'lookups', 'c documentation'):
+                with self.subTest(query=query):
+                    self.assertEqual(detect_intent(query), 'normal')
+
+    def test_empty_keywords_preserve_existing_routes(self):
+        with patch.object(intent_router, 'WEB_SEARCH_KEYWORDS', []):
+            self.assertEqual(detect_intent('потърси Debian'), 'normal')
+            self.assertEqual(detect_intent('/web Debian'), 'web')
+            self.assertEqual(detect_intent('https://example.com'), 'web')
+            self.assertEqual(detect_intent('search the web for Debian'), 'web')
 
     async def test_web_disabled(self):
         with patch.object(ollama,'WEB_ENABLED',False):

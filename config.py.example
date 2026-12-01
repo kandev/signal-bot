@@ -90,6 +90,11 @@ DEFAULT_WEATHER_LOCATION = os.getenv("DEFAULT_WEATHER_LOCATION", "Plovdiv, Bulga
 # Web tools: intentionally disabled until the administrator configures them.
 WEB_ENABLED = _env_bool("WEB_ENABLED", False)
 WEB_SEARCH_ENABLED = _env_bool("WEB_SEARCH_ENABLED", True)
+# Additional literal words/phrases; matched anywhere, case-insensitively.
+# Existing web phrases, /web and URLs remain supported. Restart after editing.
+WEB_SEARCH_KEYWORDS = [
+    x.strip() for x in os.getenv("WEB_SEARCH_KEYWORDS", "").split(",") if x.strip()
+]
 WEB_SEARCH_URL = os.getenv("WEB_SEARCH_URL", "http://127.0.0.1:8888")
 WEB_TIMEOUT = 25.0
 WEB_MAX_RESULTS = 5

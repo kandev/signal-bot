@@ -1,5 +1,7 @@
 import re
 
+from web_settings import WEB_SEARCH_KEYWORDS
+
 
 # The router intentionally uses only the CURRENT Signal message.
 # It is conservative: ambiguous/general language stays "normal" so an
@@ -202,6 +204,15 @@ WEB_PATTERNS = [
 ]
 
 
+def matches_web_keyword(text):
+    # Treat configured phrases as literal whole words, never regular expressions.
+    for keyword in WEB_SEARCH_KEYWORDS:
+        phrase = r"\s+".join(re.escape(word) for word in keyword.split())
+        if re.search(r"(?<!\w)" + phrase + r"(?!\w)", text, re.IGNORECASE):
+            return True
+    return False
+
+
 def detect_intent(message):
     """Return one of: web, weather, nagios, normal.
 
@@ -212,7 +223,7 @@ def detect_intent(message):
     text = normalize(message)
 
     # Explicit URLs/web requests never expose internal Nagios tools.
-    if matches_any(text, WEB_PATTERNS):
+    if matches_any(text, WEB_PATTERNS) or matches_web_keyword(text):
         return "web"
 
     weather = detect_weather(text)
