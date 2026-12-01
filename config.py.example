@@ -1,0 +1,100 @@
+import os
+
+SIGNAL_API_HOST = "127.0.0.1"
+SIGNAL_API_PORT = 8081
+# Set these in your local environment file; no deployment identifiers in Git.
+SIGNAL_NUMBER = os.getenv("SIGNAL_NUMBER", "")
+SIGNAL_TIMEOUT = 30.0
+
+ALLOWED_GROUPS = [x.strip() for x in os.getenv("ALLOWED_GROUPS", "").split(",") if x.strip()]
+ALLOWED_USERS = [x.strip() for x in os.getenv("ALLOWED_USERS", "").split(",") if x.strip()]
+
+SYSTEM_PROMPT_FILE = "/opt/signal-bot/system_prompt.txt"
+SYSTEM_MEMORY_FILE = "/opt/signal-bot/system_memory.txt"
+
+MEMORY_DIR = "/opt/signal-bot/memory"
+MEMORY_LINES = 100
+
+UNKNOWN_MESSAGES_FILE = "/opt/signal-bot/unknown_messages.log"
+
+# Local defaults; override via systemd EnvironmentFile for the remote server.
+OLLAMA_PROTOCOL = os.getenv("OLLAMA_PROTOCOL", "http")
+OLLAMA_HOST = os.getenv("OLLAMA_HOST", "127.0.0.1")
+OLLAMA_PORT = int(os.getenv("OLLAMA_PORT", "443" if OLLAMA_PROTOCOL == "https" else "11434"))
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3.5:2b")
+OLLAMA_USERNAME = os.getenv("OLLAMA_USERNAME", "")
+OLLAMA_PASSWORD = os.getenv("OLLAMA_PASSWORD", "")
+# Verify HTTPS certificates and hostnames by default. Set False only if you
+# explicitly accept the risk of sending credentials to an unverified server.
+def _env_bool(name, default):
+    value = os.getenv(name)
+    if value is None:
+        return default
+    value = value.strip().lower()
+    if value in ("true", "1", "yes", "on"):
+        return True
+    if value in ("false", "0", "no", "off"):
+        return False
+    raise ValueError(f"{name} must be a boolean (true or false)")
+
+
+OLLAMA_SSL_VERIFY = _env_bool("OLLAMA_SSL_VERIFY", True)
+# Optional CA PEM for an internal PKI (used only when verification is enabled).
+OLLAMA_CA_FILE = os.getenv("OLLAMA_CA_FILE", "")
+OLLAMA_MAX_TOOL_CALLS = 4
+
+# Integer -1 keeps the model loaded indefinitely.
+OLLAMA_KEEPALIVE = -1
+
+# Enable or disable the model's reasoning/thinking mode.
+# False is recommended for this bot on the current CPU.
+OLLAMA_THINK = False
+
+# 10 minutes, useful on the old CPU for slower requests.
+OLLAMA_TIMEOUT = 600.0
+
+# Each server has an independent endpoint and authentication. Add more entries as needed.
+NAGIOS_TIMEOUT = 10.0
+NAGIOS_SERVERS = [
+    {
+        "name": "Nagios-1",
+        "host": "192.0.2.20",
+        "protocol": "https",
+        "port": 443,
+        "cgi_path": "/cgi-bin/nagios4/statusjson.cgi",
+        "auth": "basic",  # none, basic, digest
+        "username": "monitor",
+        "password": os.getenv("NAGIOS_1_PASSWORD", ""),
+        "ssl_verify": True,
+        "ca_file": "",
+    },
+    {
+        "name": "Nagios-2",
+        "host": "192.0.2.21",
+        "protocol": "https",
+        "port": 443,
+        "cgi_path": "/nagios/cgi-bin/statusjson.cgi",
+        "auth": "digest",
+        "username": "monitor",
+        "password": os.getenv("NAGIOS_2_PASSWORD", ""),
+        "ssl_verify": True,
+        "ca_file": "",
+    },
+]
+
+WEATHER_GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
+WEATHER_API_URL = "https://api.open-meteo.com/v1/forecast"
+WEATHER_TIMEOUT = 15.0
+DEFAULT_WEATHER_LOCATION = os.getenv("DEFAULT_WEATHER_LOCATION", "Plovdiv, Bulgaria")
+
+# Web tools: intentionally disabled until the administrator configures them.
+WEB_ENABLED = _env_bool("WEB_ENABLED", False)
+WEB_SEARCH_ENABLED = _env_bool("WEB_SEARCH_ENABLED", True)
+WEB_SEARCH_URL = os.getenv("WEB_SEARCH_URL", "http://127.0.0.1:8888")
+WEB_TIMEOUT = 25.0
+WEB_MAX_RESULTS = 5
+WEB_MAX_CONTENT_LENGTH = 16000
+WEB_MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+WEB_MAX_REDIRECTS = 3
+WEB_MAX_TOOL_ROUNDS = 3
+WEB_MAX_TOOL_CALLS = 5

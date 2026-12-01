@@ -1,0 +1,128 @@
+# Signal / Nagios / Weather / Ollama bot – защитена връзка
+
+Signal асистент с локален или отдалечен Ollama, Nagios, Open-Meteo и незадължителни SearXNG web tools. Файловете с памет и настройките остават локални.
+
+## 1. Новият Ollama сървър (ai-core)
+
+Локалният Ollama API няма собствена автентикация. Използвай Nginx като HTTPS reverse proxy с HTTP Basic Authentication и IP allowlist. Не оставяй директния порт 11434 достъпен в LAN.
+
+1. Инсталирай `nginx` и `apache2-utils`:
+   ```bash
+   apt install nginx apache2-utils
+   ```
+2. Провери съществуващите systemd настройки: `systemctl cat ollama`. Прегледай `deploy/ollama-local.conf.example` и слей настройките с наличния override, без да губиш GPU/други параметри. Крайният OLLAMA_HOST трябва да е `127.0.0.1:11434`.
+   ```bash
+   systemctl daemon-reload
+   systemctl restart ollama
+   ss -lntp | grep 11434
+   ```
+   Очаква се localhost, не 0.0.0.0 или [::]. Ограничи 11434 и чрез firewall. Провери, че няма други reverse proxies, които предоставят незащитен достъп.
+3. Създай потребител. `-c` използвай САМО при първоначално създаване на файла:
+   ```bash
+   htpasswd -cB /etc/nginx/ollama.htpasswd signal-bot
+   chown root:www-data /etc/nginx/ollama.htpasswd
+   chmod 640 /etc/nginx/ollama.htpasswd
+   ```
+   Ако вече имаш файла, използвай `htpasswd -B /etc/nginx/ollama.htpasswd signal-bot` без `-c`.
+4. Копирай `deploy/ollama-nginx.conf.example` към `/etc/nginx/sites-available/ollama.conf`. Редактирай DNS името, IP адреса на бота (примерният 192.0.2.10 е само placeholder), сертификата и ключа. Сертификатът трябва да е валиден за DNS името. Конфигурацията изисква **и** правилен IP, **и** парола (`satisfy all`). По подразбиране разрешава POST `/api/chat` и GET `/api/tags`; всички други endpoints връщат 404. При нужда други клиенти могат да получат отделни точни location блокове, например POST `/api/show`, но не отваряй административните endpoints.
+   ```bash
+   ln -s /etc/nginx/sites-available/ollama.conf /etc/nginx/sites-enabled/ollama.conf
+   nginx -t && systemctl reload nginx
+   ```
+   Ако Nginx вече обслужва този домейн, интегрирай location блоковете в съществуващия vhost, вместо да създаваш дублиращ server block.
+5. От позволения клиент (замени името на сървъра):
+   ```bash
+   curl -i https://ai-core.example.com/api/tags
+   curl -u signal-bot https://ai-core.example.com/api/tags
+   curl -u signal-bot -i https://ai-core.example.com/api/delete
+   ```
+   Очаквано: 401 без credentials, 200 с правилни credentials, 404 за `/api/delete`. При непозволен IP валидната парола също не трябва да предоставя достъп. Директният порт 11434 трябва да е недостъпен от LAN. При вътрешна CA използвай `curl --cacert /path/to/ca.pem`, не `-k`.
+
+## 2. Обновяване на бота без загуба на памет
+
+1. Клонирай в отделна staging директория. `config.py.example` е само шаблон. Създай локален `config.py` чрез `cp -n config.py.example config.py` за нова инсталация, или пренеси копие на текущия си config.py за проверка на обновяване. Не замествай съществуващата конфигурация. За новите настройки виж разделите Nagios и Web.
+2. Ако си редактирал `system_prompt.txt`, слей новите инструкции от доставения файл в твоя prompt. Новият user message е JSON с полета `CONVERSATION MEMORY` и `CURRENT USER REQUEST`. Не пропускай правилата за историята, tool results и актуалните данни.
+3. От staging директорията, използвайки Python средата на бота:
+   ```bash
+   python3 -m unittest discover -s tests -v
+   python3 -m py_compile *.py
+   ```
+   При нужда инсталирай dependencies от `requirements.txt` в съществуващия venv или използвай пакетите на дистрибуцията. Версиите остават непиннати, както досега.
+4. Спри услугата и архивирай текущото състояние (backup съдържа лични разговори, затова е в root директория):
+   ```bash
+   systemctl stop signal-bot
+   umask 077
+   cp -a /opt/signal-bot "/root/signal-bot-backup-$(date +%Y%m%d-%H%M%S)"
+   ```
+   От staging директорията копирай модулите, без локалния `config.py`. Копирай и вече прегледания system_prompt.txt:
+   ```bash
+   find . -maxdepth 1 -name "*.py" ! -name config.py -exec cp -a {} /opt/signal-bot/ \;
+   cp -a requirements.txt system_prompt.txt config.py.example /opt/signal-bot/
+   ```
+   НЕ изтривай `memory/`, `unknown_messages.log` и `system_memory.txt`. Архивът умишлено не съдържа истинска памет, audit log или пароли. Празният `system_memory.txt.example` е само шаблон, не е за презаписване на истинския файл. System memory е опционална. Съществуващите memory имена се запазват.
+5. Създай защитен файл за връзката на стария сървър:
+   ```bash
+   install -d -m 0700 /etc/signal-bot
+   test -e /etc/signal-bot/ollama.env || install -m 0600 deploy/ollama.env.example /etc/signal-bot/ollama.env
+   nano /etc/signal-bot/ollama.env
+   ```
+   Ако файлът вече съществува, редактирай го, не го презаписвай. Използвай реалните DNS име, парола и model tag от `ollama list` на ai-core. Примерът е за qwen3.5:2b; ако на GPU сървъра е инсталиран друг модел (напр. qwen3.8:27b), промени `OLLAMA_MODEL` в env файла. При вътрешна CA посочи `OLLAMA_CA_FILE`. Това е systemd EnvironmentFile, не shell скрипт. Избягвай да публикуваш `systemctl show ... -p Environment` или съдържанието на env файла. Root и процесът на бота имат достъп до credentials; това не е хранилище за тайни с изолация от администратора.
+6. Добави `deploy/signal-bot-ollama.conf.example` като systemd drop-in за `signal-bot.service`, след проверка за съществуващи overrides:
+   ```bash
+   mkdir -p /etc/systemd/system/signal-bot.service.d
+   cp deploy/signal-bot-ollama.conf.example /etc/systemd/system/signal-bot.service.d/ollama.conf
+   systemctl daemon-reload
+   systemctl start signal-bot
+   journalctl -u signal-bot -f
+   ```
+   Провери файловите права на старите memory/audit файлове и техните директории. Новите се създават с ограничени права; старите права не се променят автоматично. Пази съществуващата собственост на файловете, така че потребителят на systemd услугата да може да ги чете/пише.
+
+## 3. Настройки и ограничения
+
+- `OLLAMA_PROTOCOL`, `OLLAMA_HOST`, `OLLAMA_PORT`, `OLLAMA_MODEL`, `OLLAMA_USERNAME`, `OLLAMA_PASSWORD`, `OLLAMA_CA_FILE`, `OLLAMA_SSL_VERIFY` могат да се задават чрез environment. Без тях старият локален HTTP режим остава наличен. Basic Auth е забранен през HTTP. TLS проверката на сертификат и hostname е включена по подразбиране (`OLLAMA_SSL_VERIFY=true`). Redirects и автоматични HTTP proxy environment настройки са изключени за Ollama.
+- `OLLAMA_KEEPALIVE = -1` (число), `OLLAMA_TIMEOUT = 600.0`, `OLLAMA_THINK = False` остават в config.py, като може да промениш thinking режима самостоятелно.
+- Потребителската памет е по чат; 100 реда по подразбиране, system memory е отделен файл, unknown audit log не се подава към модела. JSON разделя history/current request, но не е криптографска защита срещу prompt injection. Не поставяй пароли в system memory.
+- `status` и `статус` продължават да заобикалят Ollama. Форматът на status остава английски. Serial processing, липса на group cache, непиннати dependencies и реалните Signal mention metadata са запазени по предишното решение. Не се отговаря само заради U+FFFC.
+- Router е евристика: възможни са false positives/negatives и неявни follow-up заявки може да не изберат tool. Двусмислените mixed intents остават normal. Кодът ограничава достъпните tools и не приема tool-less отговор при избран weather/Nagios intent. LLM все пак може да интерпретира реалните данни погрешно.
+- 7-дневната прогноза включва днешния ден. Ако location е двусмислена, geocoding избира първото съвпадение; посочвай град и държава. Default е Plovdiv, Bulgaria. Няма автоматично гадаене на местоположение при грешка.
+- Nagios обединява резултатите от независими сървъри. CGI statuses използват Nagios Core 4 status masks (2 OK/UP, 4 WARNING/DOWN, 8 UNKNOWN/UNREACHABLE, 16 CRITICAL за services). Pending и непознати status се броят като unknown; не като OK. Продължаваме да теглим hosts и services, за да запазим корелацията на инцидентите.
+- При грешка от upstream ботът връща съществуващия български error response. Ако Signal е недостъпен, няма как да го изпрати. Journal вече не записва пълния текст на разговорите или Ollama HTTP response body.
+- Пълен production E2E тест изисква достъп до твоите Signal, Nagios, Ollama и Open-Meteo endpoints. Доставените тестове са с mocked HTTP/Signal и не извършват реални заявки.
+
+## 4. Smoke test след инсталация
+
+`should i drink coffee?` (normal; без tools), `what is the weather today?` (Plovdiv), `какво ще е времето утре в София?` (weather), `are there any problems?` (Nagios), `status` (без Ollama). Провери и allowlist, mention и паметта в два отделни чата. При 401 провери username/password; при 403 IP allowlist; при certificate error DNS име, CA и валидност на сертификата. Препоръчително е да запазиш TLS проверката включена; виж настройката по-долу, ако изрично искаш да я изключиш.
+
+Официална документация:
+- https://docs.ollama.com/api/authentication
+- https://docs.ollama.com/capabilities/tool-calling
+- https://nginx.org/en/docs/http/ngx_http_auth_basic_module.html
+- https://nginx.org/en/docs/http/ngx_http_core_module.html#satisfy
+- https://github.com/NagiosEnterprises/nagioscore/blob/master/include/statusdata.h
+- https://open-meteo.com/en/docs/geocoding-api
+
+
+## Незадължително: изключване на TLS проверката за Ollama
+
+По подразбиране `OLLAMA_SSL_VERIFY=True` (в `config.py`). За изрично изключване добави в съществуващия `/etc/signal-bot/ollama.env`:
+
+```ini
+OLLAMA_SSL_VERIFY=false
+```
+
+Или промени стойността по подразбиране в `config.py` на `OLLAMA_SSL_VERIFY = _env_bool("OLLAMA_SSL_VERIFY", False)`. EnvironmentFile има предимство, ако параметърът е зададен там.
+
+Рестартирай бота: `systemctl restart signal-bot`. Настройката важи за всички Ollama заявки, включително follow-up след tool calls. Не влияе на Weather, Signal или Nagios. При `false` параметърът `OLLAMA_CA_FILE` се игнорира. Basic Auth все още изисква HTTPS. Връзката е криптирана, но самоличността на сървъра не се проверява; възможна е MITM атака и кражба на credentials. По-сигурно е `OLLAMA_SSL_VERIFY=true` с правилния `OLLAMA_CA_FILE`. Невалидни булеви стойности прекратяват стартирането, вместо да изключват проверката по погрешка.
+
+
+## 5. Няколко Nagios сървъра
+
+Добави в **локалния** `config.py` списъка `NAGIOS_SERVERS` от `config.py.example`. Всеки запис има уникално `name`, `host` (IP или DNS), `protocol`, `port`, `cgi_path` (целият път до statusjson.cgi), `auth` (`none`, `basic` или `digest`), `username`, `password`, `ssl_verify`, незадължително `ca_file`. Можеш да зададеш паролите чрез `os.getenv(...)` и съответните променливи в съществуващия systemd EnvironmentFile. За `auth: none` остави username/password празни. HTTP е поддържан за стари инсталации, но Basic по HTTP изпраща паролата без криптиране; Digest не криптира данните. Използвай HTTPS с валиден сертификат, когато е възможно. Не включвай пароли в URL, Git или journal.
+
+Старите `NAGIOS_HOST` и `NAGIOS_CGI_PATH` продължават да работят, ако `NAGIOS_SERVERS` липсва. Ако списъкът е зададен, той е единственият източник на сървъри. `NAGIOS_TIMEOUT` е общият срок за заявките към един сървър. Изтеглянето става паралелно между сървърите и между hostlist/servicelist. `status` и `статус` връщат един общ отчет без LLM, с резултати по сървър; неуспешните сървъри се отбелязват като UNAVAILABLE. Общите бройки са само за успешно прочетените сървъри и броят наблюдаваните записи, а не физически уникални устройства. Еднакви имена на хостове в различни Nagios инсталации остават отделни. Critical/Warning/Unknown са бройки на групирани инциденти; отделно се показва броят на всички проблемни услуги, включително тези под проблемни хостове. Ако дори един сървър е недостъпен, отчетът е непълен, а не "All OK". Nagios tool-ът също използва същите агрегирани данни.
+
+## 6. Web / SearXNG (опционално)
+
+Инсталирай собствен SearXNG според https://docs.searxng.org/admin/installation.html. В неговия `settings.yml` разреши JSON формата (`search.formats` да съдържа `html` и `json`), рестартирай SearXNG и провери `/search?q=linux&format=json`. Ограничи достъпа до услугата. В локалния `config.py` добави Web настройките от шаблона, най-малко `WEB_ENABLED = True`, `WEB_SEARCH_ENABLED = True`, `WEB_SEARCH_URL = "http://127.0.0.1:8888"` (замени с реалния endpoint). Ако използваш environment чрез шаблона, задавай `WEB_ENABLED=true` и `WEB_SEARCH_URL` там. Инсталирай `trafilatura` от requirements. За конкретна страница изпрати URL; за търсене използвай `/web заявка`. Само текущата заявка (не паметта) се изпраща към SearXNG. Търсачките нагоре по веригата могат да получат текста, затова не търси поверителни данни.
+
+Web tools са изключени по подразбиране. Публичните URLs се проверяват при всяко пренасочване и връзката използва проверен IP; вътрешни адреси и нестандартни портове се отказват. Все пак използвай egress firewall/network isolation: SSRF проверки и prompt инструкции не са абсолютна гаранция. Моделът не получава Nagios tools в web режим. Извличането е ограничено до HTML/текст, размер и брой tool calls; JS-only, CAPTCHA и компресирани отговори може да не работят. RSS не е реализиран. Няма реален end-to-end тест с производствените услуги.

@@ -1,0 +1,34 @@
+# Replace DNS name, certificate paths and client IP before enabling.
+# Ollama itself must listen ONLY on 127.0.0.1:11434.
+server {
+    listen 443 ssl;
+    server_name ai-core.example.com;
+    ssl_certificate /etc/ssl/ai-core/fullchain.pem;
+    ssl_certificate_key /etc/ssl/ai-core/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    satisfy all;
+    allow 192.0.2.10; # REPLACE with bot server's real source IP
+    deny all;
+    auth_basic "Ollama API";
+    auth_basic_user_file /etc/nginx/ollama.htpasswd;
+
+    client_max_body_size 10m;
+    proxy_http_version 1.1;
+    proxy_set_header Host localhost:11434;
+    proxy_set_header Authorization "";
+    proxy_buffering off;
+    proxy_read_timeout 660s;
+    proxy_send_timeout 660s;
+
+    location = /api/chat {
+        if ($request_method != POST) { return 405; }
+        proxy_pass http://127.0.0.1:11434;
+    }
+    location = /api/tags {
+        if ($request_method != GET) { return 405; }
+        proxy_pass http://127.0.0.1:11434;
+    }
+    # Model management and all other endpoints are inaccessible remotely.
+    location / { return 404; }
+}
