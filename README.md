@@ -1,34 +1,277 @@
 # Signal Bot
 
-Python assistant connecting Signal (signal-cli-rest-api) to Ollama, with optional Nagios Core monitoring, Open-Meteo weather and SearXNG public web tools. Supports Bulgarian and English. Licensed under the GPLv3 license in this repository.
+Асистент за Signal с Ollama, Nagios, прогноза за времето, SearXNG и известия за уязвимости. Поддържа български и английски. Лиценз: GPLv3.
 
-## Quick start
+Изисквания: Linux, Python 3.10+, работещи Signal REST API и Ollama. Docker е нужен само за SearXNG.
 
-Requires Python 3.10+ on Linux, a Signal REST API account and an Ollama server.
+Всички имена, домейни, IP адреси и идентификатори в примерите са примерни. Замени ги със своите. `127.0.0.1` означава локалната машина. Командите за пакети и услуги са за Debian/Ubuntu.
 
-```sh
-git clone https://github.com/kandev/signal-bot.git
-cd signal-bot
-python3 -m venv .venv
-. .venv/bin/activate
-pip install -r requirements.txt
-cp -n config.py.example config.py
-chmod 600 config.py
+## Инсталиране
+
+```bash
+sudo git clone https://code.example.com/team/signal-bot.git /opt/signal-bot
+cd /opt/signal-bot
+sudo python3 -m venv .venv
+sudo .venv/bin/python -m pip install -r requirements.txt
+sudo cp -n config.py.example config.py
+sudo chmod 600 config.py
 ```
 
-Edit your local `config.py`: set the Signal REST address/account, allowed users and groups, Ollama model and endpoint, and the absolute paths for system prompts, memory and audit log. Example paths target `/opt/signal-bot`; change them if running elsewhere. Configure `NAGIOS_SERVERS` with your own endpoints, or use the legacy single-server settings. Use HTTPS for authentication. Keep the actual configuration, credentials and chat memory out of Git. The repository never ships a live `config.py`. For a running installation, merge the new settings manually instead of replacing your config. Existing SSL-verify installations can retain the old config; web access defaults to off and the legacy Nagios endpoint is used when the server list is absent.
+В `config.py` настрой Signal, Ollama и абсолютните пътища за паметта и логовете. Примерните пътища са в `/opt/signal-bot`.
 
-```sh
-python -m unittest discover -s tests -v
-python bot.py
+```python
+SIGNAL_API_HOST = "127.0.0.1"
+SIGNAL_API_PORT = 8081
+SIGNAL_NUMBER = "+15550100000"
+ALLOWED_USERS = ["+15550100001", "+15550100002"]
+ALLOWED_GROUPS = ["group.EXAMPLE_A", "group.EXAMPLE_B"]
 ```
 
-Run the test suite locally on Linux before deploying changes. GitHub Actions tests are disabled. The tests use mocked upstream services; check real service connections separately.
+За групите използвай полето `id` от Signal REST API. Ботът отговаря в разрешени групи само при Signal mention; личните съобщения изискват разрешен подател.
 
-- Direct messages require an allowlisted sender. Allowlisted groups trigger responses only on real Signal mentions; passive group messages are remembered per group.
-- `status` / `статус` aggregates all configured Nagios servers without invoking Ollama. Supports Basic, Digest or no authentication per server; unreachable servers are shown separately. Counts are scoped to responding servers; incidents with the same hostname on different servers remain separate.
-- Web tools are disabled by default; enable `WEB_ENABLED`, configure SearXNG JSON API and install dependencies. Use `/web <query>` for search or include a public URL for webpage extraction. See the Bulgarian guide for limitations and deployment security.
-- Vulnerability checks are optional: enable `VULN_ENABLED`, set `VULN_PRODUCTS`, `VULN_KEYWORDS` and `VULN_ALERT_GROUPS`. `/vuln` checks CISA KEV and CERT-EU RSS for recent important advisories without Ollama. Scheduled alerts go only to selected allowlisted groups, with persistent per-group deduplication. See the Bulgarian guide for configuration and coverage limits.
-- TLS verification is on by default for Ollama and Nagios. Use a private CA file when necessary. Disabling verification risks interception.
+Списък на групите; командата изисква `jq`:
 
-See [README.bg.md](README.bg.md) for deployment, reverse proxy, multi-Nagios configuration, SearXNG container creation and Nginx user authentication, web tools, upgrades and smoke tests. The SearXNG HTTPS proxy template is in `deploy/searxng-nginx.conf.example`; the bot uses the local search endpoint. Automated tests mock upstream services; production endpoints must be tested separately.
+```bash
+curl -fsS 'http://127.0.0.1:8081/v1/groups/+15550100000' | jq '.[] | {name, id}'
+```
+
+## Стартиране като услуга
+
+За нова инсталация създай служебен потребител и задай собствеността:
+
+```bash
+sudo useradd --system --home-dir /opt/signal-bot --shell /usr/sbin/nologin signal-bot
+sudo chown -R signal-bot:signal-bot /opt/signal-bot
+sudo nano /etc/systemd/system/signal-bot.service
+```
+
+Съдържание на услугата:
+
+```ini
+[Unit]
+Description=Signal Bot
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=signal-bot
+Group=signal-bot
+WorkingDirectory=/opt/signal-bot
+ExecStart=/opt/signal-bot/.venv/bin/python -u /opt/signal-bot/bot.py
+EnvironmentFile=-/etc/signal-bot/ollama.env
+Restart=on-failure
+RestartSec=5
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
+```
+
+При съществуваща услуга запази нужните настройки и използвай Python от `.venv` в `ExecStart`.
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now signal-bot
+sudo systemctl restart signal-bot
+sudo systemctl status signal-bot --no-pager -l
+sudo journalctl -u signal-bot -n 50 --no-pager
+```
+
+## Ollama и Nginx
+
+На машината с Ollama задай `OLLAMA_HOST=127.0.0.1:11434` чрез systemd override. Шаблон: `deploy/ollama-local.conf.example`. След промяната:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl restart ollama
+sudo apt install nginx apache2-utils
+sudo htpasswd -cB /etc/nginx/ollama.htpasswd signal-bot
+sudo chown root:www-data /etc/nginx/ollama.htpasswd
+sudo chmod 640 /etc/nginx/ollama.htpasswd
+sudo cp deploy/ollama-nginx.conf.example /etc/nginx/sites-available/ollama.conf
+```
+
+В Nginx шаблона замени `ollama.example.com`, сертификата, ключа и разрешения IP `192.0.2.10`. Изискват се едновременно разрешен IP и правилна парола. Достъпни са само POST `/api/chat` и GET `/api/tags`.
+
+```bash
+sudo ln -s /etc/nginx/sites-available/ollama.conf /etc/nginx/sites-enabled/ollama.conf
+sudo nginx -t && sudo systemctl reload nginx
+curl -u signal-bot https://ollama.example.com/api/tags
+```
+
+На машината с бота създай `/etc/signal-bot/ollama.env` по `deploy/ollama.env.example`, с права `0600`. Примерни настройки:
+
+```ini
+OLLAMA_PROTOCOL=https
+OLLAMA_HOST=ollama.example.com
+OLLAMA_PORT=443
+OLLAMA_USERNAME=signal-bot
+OLLAMA_PASSWORD="ЗАМЕНИ_С_ПАРОЛА"
+OLLAMA_MODEL=qwen3.5:2b
+OLLAMA_SSL_VERIFY=true
+```
+
+Избери наличен модел от `ollama list`. При вътрешен сертификат задай `OLLAMA_CA_FILE`. Basic Auth за Ollama изисква HTTPS. Директният порт `11434` трябва да остане локален.
+
+## Nagios
+
+В `config.py` настрой списъка `NAGIOS_SERVERS`:
+
+```python
+NAGIOS_SERVERS = [
+    {
+        "name": "Monitoring-1",
+        "host": "192.0.2.20",
+        "protocol": "https",
+        "port": 443,
+        "cgi_path": "/cgi-bin/nagios4/statusjson.cgi",
+        "auth": "none",
+        "ssl_verify": True,
+    },
+]
+```
+
+За повече сървъри добави записи с уникално `name`. `host` е само IP/домейн; `port` е число. При `auth: none` премахни `username` и `password` или ги остави празни. При `basic`/`digest` задай и двете; използвай HTTPS.
+
+`status` или `статус` връща общ отчет без Ollama. Недостъпните сървъри се отбелязват отделно; бройките включват само отговорилите.
+
+## Интернет търсене със SearXNG
+
+На машината с бота, с инсталиран Docker:
+
+```bash
+sudo mkdir -p /opt/searxng/config /opt/searxng/data
+openssl rand -hex 32
+sudo nano /opt/searxng/config/settings.yml
+```
+
+Постави следното; замени ключа с генерираната стойност и контакта със свой:
+
+```yaml
+use_default_settings:
+  engines:
+    remove: [ahmia, torch]
+general:
+  contact_url: "mailto:admin@example.com"
+server:
+  secret_key: "ЗАМЕНИ_СЪС_СЛУЧАЕН_КЛЮЧ"
+  limiter: false
+  public_instance: false
+search:
+  formats: [html, json]
+```
+
+Създай контейнера:
+
+```bash
+sudo docker run -d --name searxng --restart unless-stopped \
+  -p 127.0.0.1:8888:8080 \
+  -v /opt/searxng/config:/etc/searxng \
+  -v /opt/searxng/data:/var/cache/searxng \
+  searxng/searxng:latest
+```
+
+При вече създаден контейнер: `sudo docker start searxng`. След промяна на настройките: `sudo docker restart searxng`.
+
+Проверка — очаква се JSON с `results`:
+
+```bash
+curl -fsS --get 'http://127.0.0.1:8888/search' \
+  --data-urlencode 'q=Linux Debian' --data-urlencode 'format=json' | python3 -m json.tool
+sudo docker logs --tail 50 searxng
+```
+
+В `config.py`:
+
+```python
+WEB_ENABLED = True
+WEB_SEARCH_ENABLED = True
+WEB_SEARCH_URL = "http://127.0.0.1:8888"
+WEB_SEARCH_KEYWORDS = ["потърси", "провери онлайн", "намери в интернет"]
+```
+
+Рестартирай бота. Примери: `/web новини за Debian`, `потърси документация за OSPF`, `Обобщи https://docs.example.com/guide`.
+
+Ключовите фрази се разпознават като цели думи, без значение от регистъра. `/web`, URL адресите и вградените web фрази остават активни. `WEB_SEARCH_URL` е без `/search`. Ако ботът е в контейнер, използвай адреса на SearXNG в общата Docker мрежа.
+
+### Nginx с потребител и парола за SearXNG
+
+Nginx и SearXNG са на една машина. DNS името `search.example.com` трябва да сочи към нея; нужен е валиден сертификат.
+
+```bash
+sudo apt install nginx apache2-utils
+sudo htpasswd -cB /etc/nginx/searxng.htpasswd user1
+sudo chown root:www-data /etc/nginx/searxng.htpasswd
+sudo chmod 640 /etc/nginx/searxng.htpasswd
+sudo cp deploy/searxng-nginx.conf.example /etc/nginx/sites-available/searxng.conf
+sudo nano /etc/nginx/sites-available/searxng.conf
+```
+
+Замени примерния домейн, сертификата и ключа. После:
+
+```bash
+sudo ln -s /etc/nginx/sites-available/searxng.conf /etc/nginx/sites-enabled/searxng.conf
+sudo nginx -t && sudo systemctl reload nginx
+curl -u user1 --get 'https://search.example.com/search' \
+  --data-urlencode 'q=Linux Debian' --data-urlencode 'format=json'
+```
+
+Без парола HTTPS адресът връща `401`; с правилна парола — резултати. `curl -u user1` пита за паролата.
+
+Управление на потребители; `-c` се използва само за нов файл:
+
+```bash
+sudo htpasswd -B /etc/nginx/searxng.htpasswd user2  # добавяне/смяна на парола
+sudo htpasswd -D /etc/nginx/searxng.htpasswd user2  # премахване
+```
+
+Ботът на същата машина използва локалния порт `8888`. Защитеният HTTPS адрес е за потребители; текущият бот не подава Basic Auth към SearXNG.
+
+## Уязвимости
+
+В `config.py`:
+
+```python
+VULN_ENABLED = True
+VULN_PRODUCTS = ["RouterOS", "Grafana", "Nagios", "Debian"]
+VULN_KEYWORDS = ["/vuln", "провери уязвимости", "нови уязвимости"]
+VULN_ALERT_GROUPS = ["group.EXAMPLE_A"]
+VULN_CHECK_INTERVAL = 3600
+VULN_LOOKBACK_DAYS = 14
+VULN_MIN_SEVERITY = "high"
+VULN_MAX_ITEMS = 5
+VULN_STATE_FILE = "/opt/signal-bot/vulnerability-state.sqlite3"
+```
+
+- Източници по подразбиране: CISA KEV JSON и CERT-EU RSS. `VULN_SOURCES` в шаблона задава `name`, `type` (`kev`/`rss`) и HTTPS `url`; `rss` поддържа и Atom.
+- `/vuln` или зададена фраза извършва нова проверка за избраните продукти. Повторната справка може да покаже същите записи. Ollama не се използва.
+- Ред: 🔴 активно използвани (CISA), 🟠 критични, 🟡 високи. При еднаква важност най-новите са първи. `critical` включва само критичните и KEV.
+- RSS важността идва от изрично High/Critical ниво или CVSS ≥7 (≥9 при `critical`). Записи без известна важност, дата или линк се пропускат. Недостъпните източници се отбелязват.
+- Периодичните известия са само за `VULN_ALERT_GROUPS`, включени и в `ALLOWED_GROUPS`. `[]` оставя само справките.
+- Проверката се изпълнява при стартиране и през зададения интервал. Първият старт включва последните 14 дни; до 5 записа на проверка при тези настройки, останалите изчакват.
+- Локалната база пази изпратените известия по групи. Повторение има при повишена важност; неуспешните доставки се опитват отново. При срив между доставка и запис е възможно повторение.
+- Съвпадението по продукт не доказва засегната инсталирана версия. Обхватът зависи от източниците. `VULN_ENABLED = False` изключва модула.
+
+## Обновяване и проверки
+
+Спри услугата и архивирай инсталацията:
+
+```bash
+sudo systemctl stop signal-bot
+sudo sh -c 'umask 077; cp -a /opt/signal-bot "/root/signal-bot-backup-$(date +%Y%m%d-%H%M%S)"'
+cd /opt/signal-bot
+sudo -u signal-bot git pull --ff-only
+sudo -u signal-bot .venv/bin/python -m pip install -r requirements.txt
+```
+
+Запази `config.py`, environment файловете, `memory/`, `system_memory.txt`, логовете и базата за известията. Новите настройки се добавят ръчно от `config.py.example`. При собствен `system_prompt.txt` слей промените преди обновяване.
+
+```bash
+sudo -u signal-bot .venv/bin/python -m unittest discover -s tests -v
+sudo systemctl restart signal-bot
+sudo journalctl -u signal-bot -n 50 --no-pager
+```
+
+Тестовете са локални, под Linux, със симулирани услуги. GitHub Actions тестове няма. Провери отделно реалните връзки, `status`, `/web`, `/vuln`, разрешените потребители и груповите споменавания.
+
+Конфигурацията, паролите и разговорите не се качват в Git. TLS проверката е включена по подразбиране; при частна CA използвай съответния CA файл. Web търсенето изпраща текущата заявка към търсачката, без историята на разговора.

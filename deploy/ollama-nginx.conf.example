@@ -2,9 +2,9 @@
 # Ollama itself must listen ONLY on 127.0.0.1:11434.
 server {
     listen 443 ssl;
-    server_name ai-core.example.com;
-    ssl_certificate /etc/ssl/ai-core/fullchain.pem;
-    ssl_certificate_key /etc/ssl/ai-core/privkey.pem;
+    server_name ollama.example.com;
+    ssl_certificate /etc/ssl/ollama/fullchain.pem;
+    ssl_certificate_key /etc/ssl/ollama/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
 
     satisfy all;
