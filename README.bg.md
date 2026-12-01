@@ -123,6 +123,70 @@ OLLAMA_SSL_VERIFY=false
 
 ## 6. Web / SearXNG (опционално)
 
-Инсталирай собствен SearXNG според https://docs.searxng.org/admin/installation.html. В неговия `settings.yml` разреши JSON формата (`search.formats` да съдържа `html` и `json`), рестартирай SearXNG и провери `/search?q=linux&format=json`. Ограничи достъпа до услугата. В локалния `config.py` добави Web настройките от шаблона, най-малко `WEB_ENABLED = True`, `WEB_SEARCH_ENABLED = True`, `WEB_SEARCH_URL = "http://127.0.0.1:8888"` (замени с реалния endpoint). Ако използваш environment чрез шаблона, задавай `WEB_ENABLED=true` и `WEB_SEARCH_URL` там. Инсталирай `trafilatura` от requirements. За конкретна страница изпрати URL; за търсене използвай `/web заявка`. Само текущата заявка (не паметта) се изпраща към SearXNG. Търсачките нагоре по веригата могат да получат текста, затова не търси поверителни данни.
+SearXNG търси, а Ollama обобщава резултатите. Примерът е за бот директно на Linux и вече инсталиран Docker. Web достъпът е изключен по подразбиране.
+
+1. Създай настройките на SearXNG:
+
+   ```bash
+   sudo mkdir -p /opt/searxng/config /opt/searxng/data
+   openssl rand -hex 32
+   sudo nano /opt/searxng/config/settings.yml
+   ```
+
+   Постави следното и замени ключа с генерираната стойност:
+
+   ```yaml
+   use_default_settings: true
+   server:
+     secret_key: "ЗАМЕНИ_СЪС_СЛУЧАЕН_КЛЮЧ"
+     limiter: false
+     public_instance: false
+   search:
+     formats:
+       - html
+       - json
+   ```
+
+2. Стартирай SearXNG само на локалния адрес:
+
+   ```bash
+   sudo docker run -d \
+     --name searxng \
+     --restart unless-stopped \
+     -p 127.0.0.1:8888:8080 \
+     -v /opt/searxng/config:/etc/searxng \
+     -v /opt/searxng/data:/var/cache/searxng \
+     docker.io/searxng/searxng:latest
+   ```
+
+3. Провери JSON API; очаква се поле `results` с намерени страници:
+
+   ```bash
+   curl -fsS --get 'http://127.0.0.1:8888/search' \
+     --data-urlencode 'q=Linux Debian' \
+     --data-urlencode 'format=json' | python3 -m json.tool
+   ```
+
+   При грешка: `sudo docker logs --tail 100 searxng`. След промяна на `settings.yml`: `sudo docker restart searxng`.
+
+4. В локалния `config.py` добави или замени:
+
+   ```python
+   WEB_ENABLED = True
+   WEB_SEARCH_ENABLED = True
+   WEB_SEARCH_URL = "http://127.0.0.1:8888"
+   WEB_TIMEOUT = 25.0
+   WEB_MAX_RESULTS = 5
+   ```
+
+   URL е без `/search`. Ако използваш environment настройките от шаблона, задай `WEB_ENABLED=true`, `WEB_SEARCH_ENABLED=true` и `WEB_SEARCH_URL=http://127.0.0.1:8888` в environment файла вместо директните стойности.
+
+5. В папката на бота, с активирана Python среда, изпълни `python -m pip install -r requirements.txt` и рестартирай услугата на бота.
+
+6. От разрешен потребител в Signal изпрати `/web Какви са последните новини за Debian?` или `Обобщи https://www.debian.org/`. В група използвай и реален Signal mention на бота. Интернет достъпът се активира с `/web заявка` или URL.
+
+Ако ботът също е в Docker, замени `127.0.0.1` с адреса на SearXNG в общата Docker мрежа. Само текущата заявка, без паметта, се изпраща към SearXNG; не включвай поверителни данни.
+
+Официални инструкции: [Docker](https://docs.searxng.org/admin/installation-docker.html), [JSON формат](https://docs.searxng.org/admin/settings/settings_search.html).
 
 Web tools са изключени по подразбиране. Публичните URLs се проверяват при всяко пренасочване и връзката използва проверен IP; вътрешни адреси и нестандартни портове се отказват. Все пак използвай egress firewall/network isolation: SSRF проверки и prompt инструкции не са абсолютна гаранция. Моделът не получава Nagios tools в web режим. Извличането е ограничено до HTML/текст, размер и брой tool calls; JS-only, CAPTCHA и компресирани отговори може да не работят. RSS не е реализиран. Няма реален end-to-end тест с производствените услуги.
