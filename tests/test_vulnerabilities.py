@@ -86,6 +86,18 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(len(selected), 1)
         self.assertEqual(selected[0].rank, 4)
 
+        ordered = v.select_advisories([
+            item("high", rank=2),
+            item("critical-new", rank=3),
+            item("exploited", rank=4, date=NOW-timedelta(days=5)),
+            item("critical-old", rank=3, date=NOW-timedelta(days=1)),
+        ], settings, NOW)
+        self.assertEqual([x.key for x in ordered],
+                         ["exploited", "critical-new", "critical-old", "high"])
+        text = v.format_report(v.Scan(ordered), settings)
+        icons = [line[0] for line in text.splitlines() if line.startswith(("🔴", "🟠", "🟡"))]
+        self.assertEqual(icons, ["🔴", "🟠", "🟠", "🟡"])
+
     def test_routing_literal_phrases_and_priority(self):
         with patch.object(config, 'VULN_KEYWORDS', ["/vuln", "провери уязвимости"], create=True):
             for query in ("/vuln", "ПРОВЕРИ   УЯЗВИМОСТИ", "провери уязвимости latest news"):

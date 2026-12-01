@@ -256,7 +256,8 @@ def format_report(scan, settings, alert=False):
     for item in scan.items[:settings.limit]:
         label = ", ".join(item.cves[:3]) or item.title[:100]
         severity = {2: "Висока", 3: "Критична", 4: "Активно използвана (CISA)"}[item.rank]
-        lines += [f"• {', '.join(clean(p, 40) for p in item.products[:3])} | {label} | {severity}", item.url]
+        icon = {2: "🟡", 3: "🟠", 4: "🔴"}[item.rank]
+        lines += [f"{icon} {', '.join(clean(p, 40) for p in item.products[:3])} | {label} | {severity}", item.url]
     if len(scan.items) > settings.limit:
         lines.append(f"Още: {len(scan.items) - settings.limit}.")
     if scan.failed:
