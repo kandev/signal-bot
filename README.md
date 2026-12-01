@@ -23,6 +23,8 @@ python -m unittest discover -s tests -v
 python bot.py
 ```
 
+Run the test suite locally on Linux before deploying changes. GitHub Actions tests are disabled. The tests use mocked upstream services; check real service connections separately.
+
 - Direct messages require an allowlisted sender. Allowlisted groups trigger responses only on real Signal mentions; passive group messages are remembered per group.
 - `status` / `статус` aggregates all configured Nagios servers without invoking Ollama. Supports Basic, Digest or no authentication per server; unreachable servers are shown separately. Counts are scoped to responding servers; incidents with the same hostname on different servers remain separate.
 - Web tools are disabled by default; enable `WEB_ENABLED`, configure SearXNG JSON API and install dependencies. Use `/web <query>` for search or include a public URL for webpage extraction. See the Bulgarian guide for limitations and deployment security.
