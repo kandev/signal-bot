@@ -1,0 +1,30 @@
+# Replace DNS name and certificate paths before enabling.
+# SearXNG container publishes only 127.0.0.1:8888 on this host.
+server {
+    listen 80;
+    server_name search.example.com;
+    return 301 https://search.example.com$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name search.example.com;
+    ssl_certificate /etc/ssl/searxng/fullchain.pem;
+    ssl_certificate_key /etc/ssl/searxng/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    auth_basic "SearXNG";
+    auth_basic_user_file /etc/nginx/searxng.htpasswd;
+
+    location / {
+        proxy_pass http://127.0.0.1:8888;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Authorization "";
+        proxy_connect_timeout 10s;
+        proxy_read_timeout 60s;
+    }
+}

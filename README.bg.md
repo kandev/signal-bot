@@ -147,7 +147,7 @@ SearXNG търси, а Ollama обобщава резултатите. Прим�
        - json
    ```
 
-2. Стартирай SearXNG само на локалния адрес:
+2. При първа инсталация създай и стартирай SearXNG контейнера само на локалния адрес:
 
    ```bash
    sudo docker run -d \
@@ -158,6 +158,8 @@ SearXNG търси, а Ollama обобщава резултатите. Прим�
      -v /opt/searxng/data:/var/cache/searxng \
      docker.io/searxng/searxng:latest
    ```
+
+   Ако контейнерът вече съществува, използвай `sudo docker start searxng`. Настройките и данните остават в `/opt/searxng`; `--restart unless-stopped` осигурява автоматично стартиране с Docker. След ръчно спиране го пусни отново с `docker start`.
 
 3. Провери JSON API; очаква се поле `results` с намерени страници:
 
@@ -193,6 +195,52 @@ SearXNG търси, а Ollama обобщава резултатите. Прим�
 Официални инструкции: [Docker](https://docs.searxng.org/admin/installation-docker.html), [JSON формат](https://docs.searxng.org/admin/settings/settings_search.html).
 
 Web tools са изключени по подразбиране. Публичните URLs се проверяват при всяко пренасочване и връзката използва проверен IP; вътрешни адреси и нестандартни портове се отказват. Все пак използвай egress firewall/network isolation: SSRF проверки и prompt инструкции не са абсолютна гаранция. Моделът не получава Nagios tools в web режим. Извличането е ограничено до HTML/текст, размер и брой tool calls; JS-only, CAPTCHA и компресирани отговори може да не работят. Общият web режим не чете RSS; модулът за уязвимости по-долу има отделен RSS/Atom четец. Няма реален end-to-end тест с производствените услуги.
+
+### Достъп до SearXNG през Nginx с потребител и парола
+
+Примерът е за Debian/Ubuntu, с Nginx и контейнера на един сървър. Насочи DNS име (например `search.example.com`) към него и подготви валиден TLS сертификат за името. Ботът на същия сървър продължава да използва `WEB_SEARCH_URL = "http://127.0.0.1:8888"`.
+
+1. Инсталирай Nginx и създай първия потребител:
+
+   ```bash
+   sudo apt install nginx apache2-utils
+   sudo htpasswd -cB /etc/nginx/searxng.htpasswd alice
+   sudo chown root:www-data /etc/nginx/searxng.htpasswd
+   sudo chmod 640 /etc/nginx/searxng.htpasswd
+   ```
+
+   `alice` е пример. Използвай `-c` само при създаване на нов файл. За още потребители или смяна на парола: `sudo htpasswd -B /etc/nginx/searxng.htpasswd bob`. За премахване: `sudo htpasswd -D /etc/nginx/searxng.htpasswd bob`.
+
+2. От папката на проекта копирай готовата конфигурация:
+
+   ```bash
+   sudo cp deploy/searxng-nginx.conf.example /etc/nginx/sites-available/searxng.conf
+   sudo nano /etc/nginx/sites-available/searxng.conf
+   ```
+
+   Замени `search.example.com` навсякъде и пътищата до сертификата и ключа. Шаблонът пренасочва HTTP към HTTPS, изисква Basic Authentication и препраща заявките към `127.0.0.1:8888`. При вече съществуващ файл слей настройките, вместо да го презаписваш. Конфигурацията за Ollama остава отделна: `deploy/ollama-nginx.conf.example`.
+
+3. Активирай сайта (ако връзката вече съществува, пропусни `ln`):
+
+   ```bash
+   sudo ln -s /etc/nginx/sites-available/searxng.conf /etc/nginx/sites-enabled/searxng.conf
+   sudo nginx -t && sudo systemctl reload nginx
+   ```
+
+4. Провери: без парола очакваш `401`, а с потребител — JSON резултати. `curl -u alice` ще поиска паролата интерактивно.
+
+   ```bash
+   curl -sS -o /dev/null -w '%{http_code}\n' https://search.example.com/
+   curl -fsS -u alice --get 'https://search.example.com/search' \
+     --data-urlencode 'q=Linux Debian' \
+     --data-urlencode 'format=json' | python3 -m json.tool
+   ```
+
+   В браузър отвори `https://search.example.com/` и въведи създадените име и парола.
+
+Порт `8888` остава само локален. Текущият бот не подава Basic Auth към SearXNG; защитеният HTTPS адрес е за потребителите, а ботът използва локалния адрес. За бот на друг сървър е нужна отделна настройка/поддръжка за отдалечен достъп.
+
+Източници: [SearXNG Docker](https://docs.searxng.org/admin/installation-docker.html), [Nginx Basic Auth](https://nginx.org/en/docs/http/ngx_http_auth_basic_module.html), [Nginx proxy headers](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_set_header).
 
 ## 7. Уязвимости: справки и известия
 
