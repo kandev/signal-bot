@@ -103,3 +103,29 @@ WEB_MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 WEB_MAX_REDIRECTS = 3
 WEB_MAX_TOOL_ROUNDS = 3
 WEB_MAX_TOOL_CALLS = 5
+
+# Vulnerability advisories: independent of WEB_ENABLED and Ollama.
+VULN_ENABLED = _env_bool("VULN_ENABLED", False)
+# Product names/aliases, matched as whole words in advisory text (not versions).
+VULN_PRODUCTS = ["MikroTik", "RouterOS", "Grafana", "Nagios", "Debian"]
+VULN_KEYWORDS = ["/vuln", "провери уязвимости", "нови уязвимости"]
+# Only these groups receive scheduled alerts; each must also be in ALLOWED_GROUPS.
+VULN_ALERT_GROUPS = []
+VULN_CHECK_INTERVAL = 3600  # seconds; check on startup and every hour
+VULN_LOOKBACK_DAYS = 14
+VULN_MIN_SEVERITY = "high"  # high or critical; KEV always qualifies
+VULN_MAX_ITEMS = 5  # maximum entries per reply/alert
+VULN_TIMEOUT = 30
+VULN_STATE_FILE = "/opt/signal-bot/vulnerability-state.sqlite3"
+VULN_SOURCES = [
+    {
+        "name": "CISA KEV",
+        "type": "kev",
+        "url": "https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json",
+    },
+    {
+        "name": "CERT-EU",
+        "type": "rss",  # RSS 2.0, RSS 1.0 or Atom
+        "url": "https://cert.europa.eu/publications/security-advisories-rss",
+    },
+]

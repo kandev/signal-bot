@@ -1,6 +1,7 @@
 import re
 
 from web_settings import WEB_SEARCH_KEYWORDS
+from vulnerabilities import is_vulnerability_request
 
 
 # The router intentionally uses only the CURRENT Signal message.
@@ -214,13 +215,16 @@ def matches_web_keyword(text):
 
 
 def detect_intent(message):
-    """Return one of: web, weather, nagios, normal.
+    """Return one of: vulnerabilities, web, weather, nagios, normal.
 
     Only the current Signal message is inspected. Conversation memory and
     system memory are deliberately not involved in routing.
     """
 
     text = normalize(message)
+
+    if is_vulnerability_request(text):
+        return "vulnerabilities"
 
     # Explicit URLs/web requests never expose internal Nagios tools.
     if matches_any(text, WEB_PATTERNS) or matches_web_keyword(text):

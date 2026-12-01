@@ -3,6 +3,7 @@
 !/config.py.example
 /system_memory.txt
 /memory/
+/vulnerability-state.sqlite3*
 *.log
 *.env
 .env*

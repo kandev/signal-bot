@@ -27,6 +27,9 @@ from signal_client import (
     find_group,
     send_signal,
 )
+from vulnerabilities import VulnerabilityMonitor
+
+vulnerability_monitor = VulnerabilityMonitor()
 
 
 SIGNAL_WS = (
@@ -342,27 +345,29 @@ async def receive_messages():
                     )
 
                     # ================================================
-                    # OLLAMA REQUEST
+                    # REQUEST HANDLER
                     # ================================================
 
                     try:
                         # ask_ollama() reads existing memory before
                         # the current message is appended.
-                        answer = await ask_ollama(
-                            text,
-                            memory_key,
-                            intent,
-                        )
+                        if intent == "vulnerabilities":
+                            answer = await vulnerability_monitor.report()
+                        else:
+                            answer = await ask_ollama(
+                                text,
+                                memory_key,
+                                intent,
+                            )
 
                     except Exception as e:
                         print(
-                            f"Ollama processing error: "
+                            f"Request processing error: "
                             f"{type(e).__name__}: "
                             f"{repr(e)}"
                         )
 
-                        # The current message was already handed to
-                        # ask_ollama(), so remember it now.
+                        # Remember the request even when its handler fails.
                         save_to_memory(
                             memory_key,
                             source,
@@ -385,8 +390,7 @@ async def receive_messages():
                         )
                         continue
 
-                    # The request has already been sent to Ollama.
-                    # Append it now, avoiding duplication in the prompt.
+                    # Append after processing, avoiding duplication in model prompts.
                     save_to_memory(
                         memory_key,
                         source,
@@ -399,7 +403,7 @@ async def receive_messages():
                         text,
                     )
 
-                    print("Ollama response received")
+                    print("Response prepared")
 
                     if (
                         not isinstance(answer, str)
@@ -465,7 +469,14 @@ async def receive_messages():
         await asyncio.sleep(5)
 
 
+async def main():
+    monitor_task = asyncio.create_task(vulnerability_monitor.run(send_signal))
+    try:
+        await receive_messages()
+    finally:
+        monitor_task.cancel()
+        await asyncio.gather(monitor_task, return_exceptions=True)
+
+
 if __name__ == "__main__":
-    asyncio.run(
-        receive_messages()
-    )
+    asyncio.run(main())

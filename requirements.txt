@@ -1,3 +1,4 @@
 httpx
 websockets
 trafilatura
+defusedxml

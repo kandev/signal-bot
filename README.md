@@ -28,6 +28,7 @@ Run the test suite locally on Linux before deploying changes. GitHub Actions tes
 - Direct messages require an allowlisted sender. Allowlisted groups trigger responses only on real Signal mentions; passive group messages are remembered per group.
 - `status` / `статус` aggregates all configured Nagios servers without invoking Ollama. Supports Basic, Digest or no authentication per server; unreachable servers are shown separately. Counts are scoped to responding servers; incidents with the same hostname on different servers remain separate.
 - Web tools are disabled by default; enable `WEB_ENABLED`, configure SearXNG JSON API and install dependencies. Use `/web <query>` for search or include a public URL for webpage extraction. See the Bulgarian guide for limitations and deployment security.
+- Vulnerability checks are optional: enable `VULN_ENABLED`, set `VULN_PRODUCTS`, `VULN_KEYWORDS` and `VULN_ALERT_GROUPS`. `/vuln` checks CISA KEV and CERT-EU RSS for recent important advisories without Ollama. Scheduled alerts go only to selected allowlisted groups, with persistent per-group deduplication. See the Bulgarian guide for configuration and coverage limits.
 - TLS verification is on by default for Ollama and Nagios. Use a private CA file when necessary. Disabling verification risks interception.
 
 See [README.bg.md](README.bg.md) for deployment, reverse proxy, multi-Nagios configuration, web tools, upgrades and smoke tests. Automated tests mock upstream services; production endpoints must be tested separately.
