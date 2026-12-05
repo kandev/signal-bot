@@ -9,7 +9,7 @@
 ## Инсталиране
 
 ```bash
-sudo git clone https://code.example.com/team/signal-bot.git /opt/signal-bot
+sudo git clone https://github.com/kandev/signal-bot.git /opt/signal-bot
 cd /opt/signal-bot
 sudo python3 -m venv .venv
 sudo .venv/bin/python -m pip install -r requirements.txt
