@@ -21,6 +21,12 @@ class ZabbixTests(unittest.IsolatedAsyncioTestCase):
 
         def respond(request):
             payload = json.loads(request.content)
+            if payload["method"] == "event.get":
+                self.assertEqual(payload["params"]["eventids"], ["11", "12"])
+                return httpx.Response(200, json={"result": [
+                    {"eventid": "12", "hosts": [{"host": "disk-01"}]},
+                    {"eventid": "11", "hosts": [{"name": "Web node", "host": "web-01"}]},
+                ]})
             self.assertEqual(payload["method"], "problem.get")
             self.assertIs(payload["params"]["recent"], False)
             if request.url.host == "c.example.com":
@@ -50,4 +56,6 @@ class ZabbixTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("2 активни аларми", report)
         self.assertIn("B · недостъпен", report)
         self.assertLess(report.index("Service down"), report.index("Disk warning"))
+        self.assertIn("Web node · Service down", report)
+        self.assertIn("disk-01 · Disk warning", report)
         self.assertNotIn("fixture-b", report)

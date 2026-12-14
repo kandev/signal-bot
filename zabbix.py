@@ -32,14 +32,27 @@ async def query_server(server):
         stage = "request"
         async with httpx.AsyncClient(timeout=timeout, verify=verify, trust_env=False,
                                      follow_redirects=False) as client:
-            response = await asyncio.wait_for(client.post(
-                url, headers={"Authorization": f"Bearer {token}",
+            async def api(method, params):
+                response = await asyncio.wait_for(client.post(
+                    url, headers={"Authorization": f"Bearer {token}",
                               "Content-Type": "application/json-rpc"},
-                json={"jsonrpc": "2.0", "id": 1, "method": "problem.get",
-                      "params": {"recent": False, "output": ["name", "severity", "eventid"]}},
-            ), timeout=timeout)
-            response.raise_for_status()
-            payload = response.json()
+                    json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
+                ), timeout=timeout)
+                response.raise_for_status()
+                return response.json()
+
+            payload = await api("problem.get", {"recent": False, "output": ["name", "severity", "eventid"]})
+            hosts = {}
+            if isinstance(payload, dict) and isinstance(payload.get("result"), list) and payload["result"]:
+                problems = sorted(payload["result"], key=lambda p: (int(p["severity"]), int(p["eventid"])), reverse=True)
+                try:
+                    events = await api("event.get", {"eventids": [p["eventid"] for p in problems[:5]],
+                                       "output": ["eventid"], "selectHosts": ["host", "name"]})
+                    for event in events.get("result", []):
+                        names = [" ".join((h.get("name") or h.get("host") or "").split()) for h in event["hosts"]]
+                        hosts[str(event["eventid"])] = ", ".join(sorted(set(filter(None, names))))
+                except (httpx.HTTPError, asyncio.TimeoutError, ValueError, KeyError, TypeError, AttributeError):
+                    pass  # Keep active problems visible if their host details are unavailable.
         if isinstance(payload, dict) and isinstance(payload.get("error"), dict):
             error = payload["error"]
             detail = f"{error.get('message', '')} {error.get('data', '')}".lower()
@@ -59,7 +72,9 @@ async def query_server(server):
             name = problem["name"]
             if not 0 <= severity < len(SEVERITIES) or not isinstance(name, str):
                 raise ValueError("Invalid Zabbix problem")
-            alarms.append((severity, int(problem["eventid"]), " ".join(name.split())[:120]))
+            host = hosts.get(str(problem["eventid"])) or "неизвестен хост"
+            title = " ".join(name.split())[:120]
+            alarms.append((severity, int(problem["eventid"]), f"{host} · {title}"))
         return sorted(alarms, reverse=True), None
     except (asyncio.TimeoutError, httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError, TypeError, OSError, AttributeError) as exc:
         return None, monitoring_error(exc, stage)
