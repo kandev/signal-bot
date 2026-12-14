@@ -6,6 +6,7 @@ import ssl
 
 import httpx
 import config
+from monitoring_errors import monitoring_error
 
 COUNTS = ('total_incidents', 'critical', 'warning', 'unknown', 'host_incidents',
           'service_incidents', 'total_hosts', 'total_services', 'problem_hosts', 'problem_services')
@@ -105,6 +106,7 @@ def parse_lists(sd, hd, name):
 
 async def query_server(server):
     name = server['name']
+    stage = "configuration"
     try:
         url, auth, verify = connection(server)
         timeout = getattr(config, 'NAGIOS_TIMEOUT', 10.0)
@@ -118,13 +120,14 @@ async def query_server(server):
                 return response.json()
         async def both():
             return await asyncio.gather(fetch('servicelist'), fetch('hostlist'), return_exceptions=True)
+        stage = "request"
         sd, hd = await asyncio.wait_for(both(), timeout=timeout)
         for result in (sd, hd):
             if isinstance(result, BaseException):
                 raise result
         return parse_lists(sd, hd, name)
     except Exception as exc:
-        reason = f'HTTP {exc.response.status_code}' if isinstance(exc, httpx.HTTPStatusError) else type(exc).__name__
+        reason = monitoring_error(exc, stage)
         print(f'Nagios {name}: {reason}')
         return {'server':name, 'ok':False, 'error':reason}
 

@@ -3,6 +3,7 @@ import json
 
 import websockets
 
+import config
 from audit import log_unknown_private_message
 from config import (
     ALLOWED_GROUPS,
@@ -31,6 +32,20 @@ from vulnerabilities import VulnerabilityMonitor
 from zabbix import ZABBIX_COMMANDS, zabbix_status
 
 vulnerability_monitor = VulnerabilityMonitor()
+
+
+async def combined_status():
+    async def nagios_status():
+        if getattr(config, "NAGIOS_SERVERS", None) == []:
+            return "Няма настроени Nagios сървъри."
+        return format_status_report(await get_nagios_problems())
+
+    reports = await asyncio.gather(nagios_status(), zabbix_status(), return_exceptions=True)
+    return "\n\n".join(
+        f"{name} · проверката не успя. Провери настройките."
+        if isinstance(report, Exception) else report
+        for name, report in zip(("Nagios", "Zabbix"), reports)
+    )
 
 
 SIGNAL_WS = (
@@ -288,7 +303,7 @@ async def receive_messages():
                             if command in ZABBIX_COMMANDS:
                                 answer = await zabbix_status()
                             else:
-                                answer = format_status_report(await get_nagios_problems())
+                                answer = await combined_status()
 
                             if is_group:
                                 await send_signal(

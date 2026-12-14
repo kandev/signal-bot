@@ -4,6 +4,7 @@ import ssl
 import httpx
 
 import config
+from monitoring_errors import monitoring_error
 
 
 ZABBIX_COMMANDS = ("zabbix", "/zabbix", "zabbix status", "забикс", "забикс статус")
@@ -11,6 +12,7 @@ SEVERITIES = ("Неопределена", "Информация", "Предуп�
 
 
 async def query_server(server):
+    stage = "configuration"
     try:
         url = httpx.URL(server["url"])
         token = server["api_token"]
@@ -21,6 +23,7 @@ async def query_server(server):
             raise ValueError("Invalid Zabbix API token")
         timeout = getattr(config, "ZABBIX_TIMEOUT", 10)
         verify = ssl.create_default_context(cafile=server.get("ca_file") or None)
+        stage = "request"
         async with httpx.AsyncClient(timeout=timeout, verify=verify, trust_env=False,
                                      follow_redirects=False) as client:
             response = await asyncio.wait_for(client.post(
@@ -31,8 +34,16 @@ async def query_server(server):
             ), timeout=timeout)
             response.raise_for_status()
             payload = response.json()
-        if not isinstance(payload, dict) or "error" in payload:
-            return None, "API грешка"
+        if isinstance(payload, dict) and isinstance(payload.get("error"), dict):
+            error = payload["error"]
+            detail = f"{error.get('message', '')} {error.get('data', '')}".lower()
+            if any(term in detail for term in ("not authorized", "not authorised", "not authenticated", "invalid token", "session terminated", "token expired")):
+                return None, "неуспешна автентикация (API токен)"
+            if any(term in detail for term in ("permission", "access denied", "not allowed")):
+                return None, "отказан достъп до Zabbix API"
+            return None, "Zabbix API отхвърли заявката"
+        if not isinstance(payload, dict):
+            raise ValueError("Invalid Zabbix response")
         problems = payload.get("result")
         if not isinstance(problems, list):
             raise ValueError("Invalid Zabbix result")
@@ -44,10 +55,8 @@ async def query_server(server):
                 raise ValueError("Invalid Zabbix problem")
             alarms.append((severity, int(problem["eventid"]), " ".join(name.split())[:120]))
         return sorted(alarms, reverse=True), None
-    except httpx.HTTPStatusError as exc:
-        return None, f"HTTP {exc.response.status_code}"
     except (asyncio.TimeoutError, httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError, TypeError, OSError, AttributeError) as exc:
-        return None, type(exc).__name__
+        return None, monitoring_error(exc, stage)
 
 
 async def zabbix_status():
