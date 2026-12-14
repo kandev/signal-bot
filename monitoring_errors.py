@@ -1,4 +1,6 @@
 import asyncio
+import errno
+import socket
 import ssl
 
 import httpx
@@ -16,11 +18,33 @@ def monitoring_error(exc, stage):
         return f"HTTP {status} — {message}" if message else f"HTTP {status}"
     if isinstance(exc, (asyncio.TimeoutError, httpx.TimeoutException)):
         return "изтекло време за отговор"
-    cause = exc
-    while cause is not None:
+    pending = [exc]
+    seen = set()
+    while pending:
+        cause = pending.pop()
+        if id(cause) in seen:
+            continue
+        seen.add(id(cause))
+        if isinstance(cause, ssl.SSLCertVerificationError):
+            return "неуспешна проверка на TLS сертификата"
         if isinstance(cause, ssl.SSLError):
             return "грешка при TLS или проверката на сертификата"
-        cause = cause.__cause__
+        if isinstance(cause, socket.gaierror):
+            return "DNS грешка при разрешаване на името"
+        if isinstance(cause, OSError):
+            message = {
+                errno.ECONNREFUSED: "отказана TCP връзка",
+                errno.ECONNRESET: "прекъсната TCP връзка",
+                errno.ENETUNREACH: "недостъпна мрежа",
+                errno.EHOSTUNREACH: "недостъпен хост",
+                errno.ETIMEDOUT: "изтекло време за връзка",
+            }.get(cause.errno)
+            if message:
+                return message
+        pending.extend(getattr(cause, "exceptions", ()))
+        nested = cause.__cause__ or cause.__context__
+        if nested is not None:
+            pending.append(nested)
     if isinstance(exc, httpx.TransportError):
         return "няма връзка или връзката е прекъсната"
     if stage == "configuration":
