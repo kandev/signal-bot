@@ -16,16 +16,19 @@ async def query_server(server):
     try:
         url = httpx.URL(server["url"])
         token = server["api_token"]
-        if (url.scheme != "https" or not url.host or url.userinfo or url.fragment
+        if (url.scheme not in ("http", "https") or not url.host or url.userinfo or url.fragment
                 or not url.path.endswith("/api_jsonrpc.php")):
-            raise ValueError("Invalid Zabbix API URL")
+            return None, "невалиден API адрес (нужен е HTTP(S) адрес до api_jsonrpc.php)"
         if not isinstance(token, str) or not token or any(c.isspace() for c in token):
             raise ValueError("Invalid Zabbix API token")
         timeout = getattr(config, "ZABBIX_TIMEOUT", 10)
-        verify_tls = server.get("verify_tls", True)
-        if not isinstance(verify_tls, bool):
-            raise ValueError("verify_tls must be True or False")
-        verify = ssl.create_default_context(cafile=server.get("ca_file") or None) if verify_tls else False
+        verify = False
+        if url.scheme == "https":
+            verify_tls = server.get("verify_tls", True)
+            if not isinstance(verify_tls, bool):
+                return None, "verify_tls трябва да е True или False"
+            if verify_tls:
+                verify = ssl.create_default_context(cafile=server.get("ca_file") or None)
         stage = "request"
         async with httpx.AsyncClient(timeout=timeout, verify=verify, trust_env=False,
                                      follow_redirects=False) as client:

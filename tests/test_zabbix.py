@@ -14,6 +14,8 @@ class ZabbixTests(unittest.IsolatedAsyncioTestCase):
             {"name": "A", "url": "https://a.example.com/api_jsonrpc.php", "api_token": "fixture-a"},
             {"name": "B", "url": "https://b.example.com/api_jsonrpc.php", "api_token": "fixture-b",
              "verify_tls": False},
+            {"name": "C", "url": "http://c.example.com/zabbix/api_jsonrpc.php", "api_token": "fixture-c",
+             "ca_file": "/unused.pem"},
         ]
         client = httpx.AsyncClient
 
@@ -21,6 +23,9 @@ class ZabbixTests(unittest.IsolatedAsyncioTestCase):
             payload = json.loads(request.content)
             self.assertEqual(payload["method"], "problem.get")
             self.assertIs(payload["params"]["recent"], False)
+            if request.url.host == "c.example.com":
+                self.assertEqual(request.url.scheme, "http")
+                return httpx.Response(200, json={"result": []})
             if request.url.host == "b.example.com":
                 self.assertEqual(request.headers["Authorization"], "Bearer fixture-b")
                 return httpx.Response(200, json={"error": {"message": "fixture-b"}})
@@ -40,7 +45,8 @@ class ZabbixTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(verification[0], ssl.SSLContext)
         self.assertEqual(verification[0].verify_mode, ssl.CERT_REQUIRED)
         self.assertIs(verification[1], False)
-        self.assertIn("1/2", report)
+        self.assertIs(verification[2], False)
+        self.assertIn("2/3", report)
         self.assertIn("2 активни аларми", report)
         self.assertIn("B · недостъпен", report)
         self.assertLess(report.index("Service down"), report.index("Disk warning"))
