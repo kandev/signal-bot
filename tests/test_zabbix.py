@@ -1,4 +1,5 @@
 import json
+import ssl
 import unittest
 from unittest.mock import patch
 
@@ -11,7 +12,8 @@ class ZabbixTests(unittest.IsolatedAsyncioTestCase):
     async def test_report_sorts_alarms_and_shows_partial_failure(self):
         servers = [
             {"name": "A", "url": "https://a.example.com/api_jsonrpc.php", "api_token": "fixture-a"},
-            {"name": "B", "url": "https://b.example.com/api_jsonrpc.php", "api_token": "fixture-b"},
+            {"name": "B", "url": "https://b.example.com/api_jsonrpc.php", "api_token": "fixture-b",
+             "verify_tls": False},
         ]
         client = httpx.AsyncClient
 
@@ -31,9 +33,13 @@ class ZabbixTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(zabbix.config, "ZABBIX_SERVERS", servers, create=True), patch.object(
             zabbix.httpx, "AsyncClient",
             side_effect=lambda **kwargs: client(transport=httpx.MockTransport(respond), **kwargs),
-        ):
+        ) as make_client:
             report = await zabbix.zabbix_status()
 
+        verification = [call.kwargs["verify"] for call in make_client.call_args_list]
+        self.assertIsInstance(verification[0], ssl.SSLContext)
+        self.assertEqual(verification[0].verify_mode, ssl.CERT_REQUIRED)
+        self.assertIs(verification[1], False)
         self.assertIn("1/2", report)
         self.assertIn("2 активни аларми", report)
         self.assertIn("B · недостъпен", report)

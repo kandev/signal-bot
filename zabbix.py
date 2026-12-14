@@ -22,7 +22,10 @@ async def query_server(server):
         if not isinstance(token, str) or not token or any(c.isspace() for c in token):
             raise ValueError("Invalid Zabbix API token")
         timeout = getattr(config, "ZABBIX_TIMEOUT", 10)
-        verify = ssl.create_default_context(cafile=server.get("ca_file") or None)
+        verify_tls = server.get("verify_tls", True)
+        if not isinstance(verify_tls, bool):
+            raise ValueError("verify_tls must be True or False")
+        verify = ssl.create_default_context(cafile=server.get("ca_file") or None) if verify_tls else False
         stage = "request"
         async with httpx.AsyncClient(timeout=timeout, verify=verify, trust_env=False,
                                      follow_redirects=False) as client:
