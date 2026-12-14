@@ -28,6 +28,7 @@ from signal_client import (
     send_signal,
 )
 from vulnerabilities import VulnerabilityMonitor
+from zabbix import ZABBIX_COMMANDS, zabbix_status
 
 vulnerability_monitor = VulnerabilityMonitor()
 
@@ -263,10 +264,11 @@ async def receive_messages():
                         # Message content remains in per-chat memory, not journal.
 
                     # ================================================
-                    # FAST NAGIOS STATUS COMMAND
+                    # FAST MONITORING STATUS COMMAND
                     # ================================================
 
-                    if text.strip().lower() in (
+                    command = " ".join(text.lower().split())
+                    if command in ZABBIX_COMMANDS + (
                         "status",
                         "статус",
                     ):
@@ -283,15 +285,10 @@ async def receive_messages():
                         )
 
                         try:
-                            nagios = (
-                                await get_nagios_problems()
-                            )
-
-                            answer = (
-                                format_status_report(
-                                    nagios
-                                )
-                            )
+                            if command in ZABBIX_COMMANDS:
+                                answer = await zabbix_status()
+                            else:
+                                answer = format_status_report(await get_nagios_problems())
 
                             if is_group:
                                 await send_signal(
@@ -322,7 +319,7 @@ async def receive_messages():
                             )
 
                             await send_error_message(
-                                STATUS_ERROR_MESSAGE,
+                                GENERAL_ERROR_MESSAGE if command in ZABBIX_COMMANDS else STATUS_ERROR_MESSAGE,
                                 is_group,
                                 group_id,
                                 source,

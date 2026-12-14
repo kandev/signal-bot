@@ -145,7 +145,9 @@ class MonitorTests(unittest.IsolatedAsyncioTestCase):
                 return httpx.Response(200, content=kev())
             return httpx.Response(503)
         with patch.object(config, "VULN_SOURCES", sources, create=True), \
+             patch.object(v, "datetime", wraps=datetime) as clock, \
              patch.object(v.httpx, "AsyncClient", side_effect=lambda **kw: real(transport=httpx.MockTransport(handler), **kw)):
+            clock.now.return_value = NOW
             result = await self.monitor.scan(v.Settings())
         self.assertEqual(result.failed, ("RSS",))
         self.assertEqual(len(result.items), 1)

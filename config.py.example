@@ -82,6 +82,13 @@ NAGIOS_SERVERS = [
     },
 ]
 
+# Add one entry per Zabbix server. Use a read-only API token.
+ZABBIX_SERVERS = [
+    # {"name": "Monitoring-1", "url": "https://zabbix.example.com/api_jsonrpc.php",
+    #  "api_token": os.getenv("ZABBIX_1_TOKEN", ""), "ca_file": ""},
+]
+ZABBIX_TIMEOUT = 10
+
 WEATHER_GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
 WEATHER_API_URL = "https://api.open-meteo.com/v1/forecast"
 WEATHER_TIMEOUT = 15.0
