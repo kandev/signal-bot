@@ -144,25 +144,28 @@ async def get_nagios_problems():
 
 
 def format_status_report(n):
-    lines = ['Nagios status', '', f"Servers: {n['servers_ok']}/{n['servers_total']} responding",
-             f"Hosts: {n['total_hosts']} | Services: {n['total_services']}",
-             f"Critical: {n['critical']} | Warning: {n['warning']} | Unknown: {n['unknown']}",
-             f"Problem hosts: {n['problem_hosts']} | Problem services: {n['problem_services']}"]
+    states = {'PENDING': 'В изчакване', 'WARNING': 'Предупреждение', 'CRITICAL': 'Критично',
+              'UNKNOWN': 'Неизвестно', 'DOWN': 'Не работи', 'UNREACHABLE': 'Недостъпен'}
+    lines = ['Системи за наблюдение', '', f"Отговорили сървъри: {n['servers_ok']}/{n['servers_total']}",
+             f"Хостове: {n['total_hosts']} | Услуги: {n['total_services']}",
+             f"Критични: {n['critical']} | Предупреждения: {n['warning']} | Неизвестни: {n['unknown']}",
+             f"Проблемни хостове: {n['problem_hosts']} | Проблемни услуги: {n['problem_services']}"]
     if not n['complete']:
-        lines += ['', 'INCOMPLETE: counts include responding servers only.']
+        lines += ['', 'Непълен отчет. Данните са само от отговорилите сървъри.']
     elif n['total_incidents'] == 0:
-        lines += ['', 'All monitored hosts and services are OK.']
+        lines += ['', 'Всички хостове и услуги работят.']
     for server in n['servers']:
         name = server['server']
         if not server['ok']:
-            lines += ['', f"{name}: UNAVAILABLE ({server['error']})"]
+            lines += ['', f"{name}: недостъпен ({server['error']})"]
             continue
-        lines += ['', f"{name}: {server['total_incidents']} incidents"]
+        count = server['total_incidents']
+        lines += ['', f"{name}: {count} {'инцидент' if count == 1 else 'инцидента'}"]
         for p in n['incidents']:
             if p['server'] != name:
                 continue
             label = p['host'] if p['type'] == 'host' else f"{p['host']} / {p['service']}"
-            lines.append(f"  {p['state']} {label}")
+            lines.append(f"  {states[p['state']]} · {label}")
             for s in p.get('affected_services', []):
-                lines.append(f"    └─ {s['state']} {s['service']}")
+                lines.append(f"    └─ {states[s['state']]} · {s['service']}")
     return '\n'.join(lines)

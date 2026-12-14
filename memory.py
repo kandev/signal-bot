@@ -108,7 +108,7 @@ def save_bot_to_memory(memory_key, group_name, message):
     if group_name:
         line = f"[{timestamp}] Bot [{group_name}]: {message}\n"
     else:
-        line = f"[{timestamp}] Bot: {message}\n"
+        line = f"[{timestamp}] Бот: {message}\n"
 
     try:
         with open(get_memory_path(memory_key), "a", encoding="utf-8", opener=_private_append) as f:
