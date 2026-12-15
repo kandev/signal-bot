@@ -3,6 +3,7 @@ import asyncio
 import ipaddress
 import re
 import ssl
+import time
 
 import httpx
 import config
@@ -67,6 +68,20 @@ def connection(server):
     return url, auth, verify
 
 
+def freshness_warning(payload, now):
+    result = payload.get('result')
+    if not isinstance(result, dict):
+        return ''
+    for field, label in (('query_time', 'стар API отговор'), ('last_data_update', 'стари данни в Nagios')):
+        timestamp = result.get(field)
+        if isinstance(timestamp, (int, float)) and timestamp > 0:
+            seconds = timestamp / 1000 if timestamp >= 10**12 else timestamp
+            age = now - seconds
+            if age >= 300:
+                return f'{label} ({int(age // 60)} мин.)'
+    return ''
+
+
 def parse_lists(sd, hd, name):
     services, hosts = sd['data']['servicelist'], hd['data']['hostlist']
     if not isinstance(services, dict) or not isinstance(hosts, dict):
@@ -115,7 +130,8 @@ async def query_server(server):
             _, request_auth, _ = connection(server)
             async with httpx.AsyncClient(timeout=timeout, auth=request_auth, verify=verify,
                                          trust_env=False, follow_redirects=False) as client:
-                response = await client.get(url, params={'query':query, 'details':'true'})
+                response = await client.get(url, params={'query':query, 'details':'true'},
+                                            headers={'Cache-Control': 'no-cache, no-store', 'Pragma': 'no-cache'})
                 response.raise_for_status()
                 return response.json()
         async def both():
@@ -125,6 +141,11 @@ async def query_server(server):
         for result in (sd, hd):
             if isinstance(result, BaseException):
                 raise result
+        now = time.time()
+        for label, payload in (('хостове', hd), ('услуги', sd)):
+            warning = freshness_warning(payload, now)
+            if warning:
+                return {'server': name, 'ok': False, 'error': f'{label} · {warning}', 'stale': True}
         return parse_lists(sd, hd, name)
     except Exception as exc:
         reason = monitoring_error(exc, stage)
@@ -157,7 +178,8 @@ def format_status_report(n):
     for server in n['servers']:
         name = server['server']
         if not server['ok']:
-            lines += ['', f"{name}: недостъпен ({server['error']})"]
+            status = 'остарял отчет' if server.get('stale') else 'недостъпен'
+            lines += ['', f"{name}: {status} ({server['error']})"]
             continue
         count = server['total_incidents']
         lines += ['', f"{name}: {count} {'инцидент' if count == 1 else 'инцидента'}"]

@@ -6,6 +6,13 @@ import nagios
 
 
 class MultiNagiosTests(unittest.IsolatedAsyncioTestCase):
+    def test_freshness(self):
+        now = 1800000000
+        data = {'result': {'query_time': now * 1000, 'last_data_update': (now - 301) * 1000}}
+        self.assertIn('стари данни', nagios.freshness_warning(data, now))
+        self.assertIn('стар API', nagios.freshness_warning(data, now + 301))
+        self.assertFalse(nagios.freshness_warning({}, now))
+
     async def test_parallel_aggregation_and_partial_failure(self):
         servers = [dict(name='A', host='192.0.2.1', auth='basic', username='monitor', password='test'),
                    dict(name='B', host='192.0.2.2', auth='digest', username='monitor', password='test', cgi_path='/nagios/statusjson.cgi'),
@@ -13,6 +20,7 @@ class MultiNagiosTests(unittest.IsolatedAsyncioTestCase):
         real = httpx.AsyncClient
         seen = []
         def handler(req):
+            self.assertIn('no-cache', req.headers['cache-control'])
             host = req.url.host
             auth = req.headers.get('authorization', '')
             seen.append((host, req.url.path, auth))
