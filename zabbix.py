@@ -41,18 +41,23 @@ async def query_server(server):
                 response.raise_for_status()
                 return response.json()
 
-            payload = await api("problem.get", {"recent": False, "output": ["name", "severity", "eventid"]})
+            payload = await api("problem.get", {
+                "recent": False, "source": 0, "object": 0,
+                "output": ["name", "severity", "eventid", "objectid"],
+            })
+            problems = payload.get("result")
             hosts = {}
-            if isinstance(payload, dict) and isinstance(payload.get("result"), list) and payload["result"]:
-                problems = sorted(payload["result"], key=lambda p: (int(p["severity"]), int(p["eventid"])), reverse=True)
-                try:
-                    events = await api("event.get", {"eventids": [p["eventid"] for p in problems[:5]],
-                                       "output": ["eventid"], "selectHosts": ["host", "name"]})
-                    for event in events.get("result", []):
-                        names = [" ".join((h.get("name") or h.get("host") or "").split()) for h in event["hosts"]]
-                        hosts[str(event["eventid"])] = ", ".join(sorted(set(filter(None, names))))
-                except (httpx.HTTPError, asyncio.TimeoutError, ValueError, KeyError, TypeError, AttributeError):
-                    pass  # Keep active problems visible if their host details are unavailable.
+            if isinstance(problems, list) and problems:
+                payload = await api("trigger.get", {
+                    "triggerids": sorted({str(p["objectid"]) for p in problems}),
+                    "monitored": True,
+                    "output": ["triggerid"],
+                    "selectHosts": ["host", "name"],
+                })
+                for trigger in payload.get("result", []):
+                    names = [" ".join((h.get("name") or h.get("host") or "").split())
+                             for h in trigger["hosts"]]
+                    hosts[str(trigger["triggerid"])] = ", ".join(sorted(set(filter(None, names))))
         if isinstance(payload, dict) and isinstance(payload.get("error"), dict):
             error = payload["error"]
             detail = f"{error.get('message', '')} {error.get('data', '')}".lower()
@@ -63,16 +68,18 @@ async def query_server(server):
             return None, "Zabbix API отхвърли заявката"
         if not isinstance(payload, dict):
             raise ValueError("Invalid Zabbix response")
-        problems = payload.get("result")
-        if not isinstance(problems, list):
+        if not isinstance(problems, list) or not isinstance(payload.get("result"), list):
             raise ValueError("Invalid Zabbix result")
         alarms = []
         for problem in problems:
+            trigger_id = str(problem["objectid"])
+            if trigger_id not in hosts:
+                continue
             severity = int(problem["severity"])
             name = problem["name"]
             if not 0 <= severity < len(SEVERITIES) or not isinstance(name, str):
                 raise ValueError("Invalid Zabbix problem")
-            host = hosts.get(str(problem["eventid"])) or "неизвестен хост"
+            host = hosts[trigger_id] or "неизвестен хост"
             title = " ".join(name.split())[:120]
             alarms.append((severity, int(problem["eventid"]), f"{host} · {title}"))
         return sorted(alarms, reverse=True), None

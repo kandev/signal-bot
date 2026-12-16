@@ -21,11 +21,12 @@ class ZabbixTests(unittest.IsolatedAsyncioTestCase):
 
         def respond(request):
             payload = json.loads(request.content)
-            if payload["method"] == "event.get":
-                self.assertEqual(payload["params"]["eventids"], ["11", "12"])
+            if payload["method"] == "trigger.get":
+                self.assertIs(payload["params"]["monitored"], True)
+                self.assertEqual(payload["params"]["triggerids"], ["21", "22", "23"])
                 return httpx.Response(200, json={"result": [
-                    {"eventid": "12", "hosts": [{"host": "disk-01"}]},
-                    {"eventid": "11", "hosts": [{"name": "Web node", "host": "web-01"}]},
+                    {"triggerid": "22", "hosts": [{"host": "disk-01"}]},
+                    {"triggerid": "21", "hosts": [{"name": "Web node", "host": "web-01"}]},
                 ]})
             self.assertEqual(payload["method"], "problem.get")
             self.assertIs(payload["params"]["recent"], False)
@@ -37,8 +38,9 @@ class ZabbixTests(unittest.IsolatedAsyncioTestCase):
                 return httpx.Response(200, json={"error": {"message": "fixture-b"}})
             self.assertEqual(request.headers["Authorization"], "Bearer fixture-a")
             return httpx.Response(200, json={"result": [
-                {"name": "Disk warning", "severity": "2", "eventid": "12"},
-                {"name": "Service down", "severity": "5", "eventid": "11"},
+                {"name": "Disk warning", "severity": "2", "eventid": "12", "objectid": "22"},
+                {"name": "Service down", "severity": "5", "eventid": "11", "objectid": "21"},
+                {"name": "Disabled", "severity": "5", "eventid": "13", "objectid": "23"},
             ]})
 
         with patch.object(zabbix.config, "ZABBIX_SERVERS", servers, create=True), patch.object(
@@ -59,3 +61,4 @@ class ZabbixTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Web node · Service down", report)
         self.assertIn("disk-01 · Disk warning", report)
         self.assertNotIn("fixture-b", report)
+        self.assertNotIn("Disabled", report)
