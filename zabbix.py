@@ -8,7 +8,8 @@ from monitoring_errors import monitoring_error
 
 
 ZABBIX_COMMANDS = ("zabbix", "/zabbix", "zabbix status", "забикс", "забикс статус")
-SEVERITIES = ("Неопределена", "Информация", "Предупреждение", "Средна", "Висока", "Критична")
+# Not classified, Information, Warning, Average, High, Disaster
+SEVERITY_ICONS = ("⚪", "🔵", "🟣", "🟡", "🟠", "🔴")
 
 
 async def query_server(server):
@@ -77,7 +78,7 @@ async def query_server(server):
                 continue
             severity = int(problem["severity"])
             name = problem["name"]
-            if not 0 <= severity < len(SEVERITIES) or not isinstance(name, str):
+            if not 0 <= severity < len(SEVERITY_ICONS) or not isinstance(name, str):
                 raise ValueError("Invalid Zabbix problem")
             host = hosts[trigger_id] or "неизвестен хост"
             title = " ".join(name.split())[:120]
@@ -106,7 +107,7 @@ async def zabbix_status():
             lines.append(f"{name} · недостъпен ({error})")
             continue
         lines.append(f"{name} · {len(alarms)} аларми")
-        lines.extend(f"• {SEVERITIES[severity]} · {title}" for severity, _, title in alarms[:5])
+        lines.extend(f"{SEVERITY_ICONS[severity]} {title}" for severity, _, title in alarms[:5])
         if len(alarms) > 5:
             lines.append(f"Още {len(alarms) - 5}.")
     return "\n".join(lines)
