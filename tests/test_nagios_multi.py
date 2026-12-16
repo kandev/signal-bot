@@ -45,11 +45,10 @@ class MultiNagiosTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({p['server'] for p in result['incidents']}, {'A','B'})
         self.assertFalse(result['complete'])
         report = nagios.format_status_report(result)
-        self.assertTrue(report.startswith('Системи за наблюдение\n'))
-        self.assertIn('C: недостъпен (HTTP 503)', report)
+        self.assertTrue(report.startswith('**A** · 1 инцидент\n'))
+        self.assertIn('**C** · ⚫ недостъпен (HTTP 503)', report)
         self.assertIn('🔴 same-host\n    🔴 ping', report)
-        self.assertIn('Отговорили сървъри: 2/3', report)
-        self.assertIn('Непълен отчет.', report)
+        self.assertNotIn('Отговорили сървъри', report)
         self.assertNotIn('Всички хостове и услуги работят.', report)
         self.assertTrue(any(x[2].startswith('Digest ') for x in seen))
 
@@ -69,7 +68,7 @@ class MultiNagiosTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(config,'NAGIOS_SERVERS',[server]), patch.object(nagios.httpx,'AsyncClient',side_effect=lambda **kw:real(transport=httpx.MockTransport(handler),**kw)):
             result=await nagios.get_nagios_problems()
         self.assertTrue(result['complete'])
-        self.assertIn('Всички хостове и услуги работят.',nagios.format_status_report(result))
+        self.assertEqual('**A** · 0 инцидента', nagios.format_status_report(result))
 
     def test_invalid_auth_and_path(self):
         base={'name':'A','host':'192.0.2.1'}

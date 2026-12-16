@@ -18,8 +18,10 @@ async def find_group(internal_id):
             return group
     return None
 
-async def send_signal(message, recipient=None, group_id=None):
+async def send_signal(message, recipient=None, group_id=None, *, styled=False):
     payload = {"message": message, "number": SIGNAL_NUMBER}
+    if styled:
+        payload["text_mode"] = "styled"
     if group_id:
         payload["recipients"] = [group_id]
         print(f"Sending message to group: {group_id}")

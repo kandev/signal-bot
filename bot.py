@@ -37,7 +37,7 @@ vulnerability_monitor = VulnerabilityMonitor()
 async def combined_status():
     async def nagios_status():
         if getattr(config, "NAGIOS_SERVERS", None) == []:
-            return "Няма настроени Nagios сървъри."
+            return ""
         return format_status_report(await get_nagios_problems())
 
     reports = await asyncio.gather(nagios_status(), zabbix_status(), return_exceptions=True)
@@ -45,7 +45,8 @@ async def combined_status():
         f"{name} · проверката не успя. Провери настройките."
         if isinstance(report, Exception) else report
         for name, report in zip(("Nagios", "Zabbix"), reports)
-    )
+        if report
+    ) or "Няма настроени сървъри."
 
 
 SIGNAL_WS = (
@@ -301,18 +302,20 @@ async def receive_messages():
 
                         try:
                             if command in ZABBIX_COMMANDS:
-                                answer = await zabbix_status()
+                                answer = await zabbix_status() or "Няма настроени Zabbix сървъри."
                             else:
                                 answer = await combined_status()
 
                             if is_group:
                                 await send_signal(
                                     answer,
+                                    styled=True,
                                     group_id=group_id,
                                 )
                             else:
                                 await send_signal(
                                     answer,
+                                    styled=True,
                                     recipient=source,
                                 )
 

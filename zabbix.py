@@ -5,6 +5,7 @@ import httpx
 
 import config
 from monitoring_errors import monitoring_error
+from monitoring_format import instance_header, literal
 
 
 ZABBIX_COMMANDS = ("zabbix", "/zabbix", "zabbix status", "забикс", "забикс статус")
@@ -91,23 +92,19 @@ async def query_server(server):
 async def zabbix_status():
     servers = getattr(config, "ZABBIX_SERVERS", [])
     if not servers:
-        return "Няма настроени Zabbix сървъри."
+        return ""
     names = [server.get("name") if isinstance(server, dict) else None for server in servers]
     if (any(not isinstance(name, str) or not name.strip() or not name.isprintable()
             for name in names) or len(set(names)) != len(names)):
         return "ZABBIX_SERVERS изисква уникални имена."
     results = await asyncio.gather(*(query_server(server) for server in servers))
-    available = sum(error is None for _, error in results)
-    total = sum(len(alarms) for alarms, error in results if error is None)
-    lines = [f"Zabbix · {available}/{len(names)} сървъра · {total} активни аларми"]
-    if available < len(names):
-        lines.append("Непълен отчет. Бройките са от отговорилите сървъри.")
+    lines = []
     for name, (alarms, error) in zip(names, results):
+        if lines:
+            lines.append("")
         if error is not None:
-            lines.append(f"⚫ {name} · недостъпен ({error})")
+            lines.append(instance_header(name, error=f"недостъпен ({error})"))
             continue
-        lines.append(f"{name} · {len(alarms)} аларми")
-        lines.extend(f"{SEVERITY_ICONS[severity]} {title}" for severity, _, title in alarms[:5])
-        if len(alarms) > 5:
-            lines.append(f"Още {len(alarms) - 5}.")
+        lines.append(instance_header(name, len(alarms)))
+        lines.extend(f"{SEVERITY_ICONS[severity]} {literal(title)}" for severity, _, title in alarms)
     return "\n".join(lines)

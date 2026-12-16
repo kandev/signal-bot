@@ -8,6 +8,7 @@ import time
 import httpx
 import config
 from monitoring_errors import monitoring_error
+from monitoring_format import instance_header, literal
 
 COUNTS = ('total_incidents', 'critical', 'warning', 'unknown', 'host_incidents',
           'service_incidents', 'total_hosts', 'total_services', 'problem_hosts', 'problem_services')
@@ -167,27 +168,22 @@ async def get_nagios_problems():
 def format_status_report(n):
     states = {'PENDING': '🔵', 'WARNING': '🟣', 'CRITICAL': '🔴',
               'UNKNOWN': '⚪', 'DOWN': '🔴', 'UNREACHABLE': '🟠'}
-    lines = ['Системи за наблюдение', '', f"Отговорили сървъри: {n['servers_ok']}/{n['servers_total']}",
-             f"Хостове: {n['total_hosts']} | Услуги: {n['total_services']}",
-             f"Критични: {n['critical']} | Предупреждения: {n['warning']} | Неизвестни: {n['unknown']}",
-             f"Проблемни хостове: {n['problem_hosts']} | Проблемни услуги: {n['problem_services']}"]
-    if not n['complete']:
-        lines += ['', 'Непълен отчет. Данните са само от отговорилите сървъри.']
-    elif n['total_incidents'] == 0:
-        lines += ['', 'Всички хостове и услуги работят.']
+    lines = []
     for server in n['servers']:
+        if lines:
+            lines.append('')
         name = server['server']
         if not server['ok']:
             status = 'остарял отчет' if server.get('stale') else 'недостъпен'
-            lines += ['', f"⚫ {name}: {status} ({server['error']})"]
+            lines.append(instance_header(name, error=f"{status} ({server['error']})"))
             continue
         count = server['total_incidents']
-        lines += ['', f"{name}: {count} {'инцидент' if count == 1 else 'инцидента'}"]
+        lines.append(instance_header(name, count))
         for p in n['incidents']:
             if p['server'] != name:
                 continue
             label = p['host'] if p['type'] == 'host' else f"{p['host']} · {p['service']}"
-            lines.append(f"{states[p['state']]} {label}")
+            lines.append(f"{states[p['state']]} {literal(label)}")
             for s in p.get('affected_services', []):
-                lines.append(f"    {states[s['state']]} {s['service']}")
+                lines.append(f"    {states[s['state']]} {literal(s['service'])}")
     return '\n'.join(lines)
