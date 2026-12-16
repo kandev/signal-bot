@@ -47,6 +47,7 @@ class MultiNagiosTests(unittest.IsolatedAsyncioTestCase):
         report = nagios.format_status_report(result)
         self.assertTrue(report.startswith('Системи за наблюдение\n'))
         self.assertIn('C: недостъпен (HTTP 503)', report)
+        self.assertIn('🔴 same-host\n    🔴 ping', report)
         self.assertIn('Отговорили сървъри: 2/3', report)
         self.assertIn('Непълен отчет.', report)
         self.assertNotIn('Всички хостове и услуги работят.', report)

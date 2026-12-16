@@ -104,7 +104,7 @@ async def zabbix_status():
         lines.append("Непълен отчет. Бройките са от отговорилите сървъри.")
     for name, (alarms, error) in zip(names, results):
         if error is not None:
-            lines.append(f"{name} · недостъпен ({error})")
+            lines.append(f"⚫ {name} · недостъпен ({error})")
             continue
         lines.append(f"{name} · {len(alarms)} аларми")
         lines.extend(f"{SEVERITY_ICONS[severity]} {title}" for severity, _, title in alarms[:5])

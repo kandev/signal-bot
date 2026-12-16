@@ -165,8 +165,8 @@ async def get_nagios_problems():
 
 
 def format_status_report(n):
-    states = {'PENDING': 'В изчакване', 'WARNING': 'Предупреждение', 'CRITICAL': 'Критично',
-              'UNKNOWN': 'Неизвестно', 'DOWN': 'Не работи', 'UNREACHABLE': 'Недостъпен'}
+    states = {'PENDING': '🔵', 'WARNING': '🟣', 'CRITICAL': '🔴',
+              'UNKNOWN': '⚪', 'DOWN': '🔴', 'UNREACHABLE': '🟠'}
     lines = ['Системи за наблюдение', '', f"Отговорили сървъри: {n['servers_ok']}/{n['servers_total']}",
              f"Хостове: {n['total_hosts']} | Услуги: {n['total_services']}",
              f"Критични: {n['critical']} | Предупреждения: {n['warning']} | Неизвестни: {n['unknown']}",
@@ -179,15 +179,15 @@ def format_status_report(n):
         name = server['server']
         if not server['ok']:
             status = 'остарял отчет' if server.get('stale') else 'недостъпен'
-            lines += ['', f"{name}: {status} ({server['error']})"]
+            lines += ['', f"⚫ {name}: {status} ({server['error']})"]
             continue
         count = server['total_incidents']
         lines += ['', f"{name}: {count} {'инцидент' if count == 1 else 'инцидента'}"]
         for p in n['incidents']:
             if p['server'] != name:
                 continue
-            label = p['host'] if p['type'] == 'host' else f"{p['host']} / {p['service']}"
-            lines.append(f"  {states[p['state']]} · {label}")
+            label = p['host'] if p['type'] == 'host' else f"{p['host']} · {p['service']}"
+            lines.append(f"{states[p['state']]} {label}")
             for s in p.get('affected_services', []):
-                lines.append(f"    └─ {states[s['state']]} · {s['service']}")
+                lines.append(f"    {states[s['state']]} {s['service']}")
     return '\n'.join(lines)

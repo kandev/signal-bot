@@ -1,6 +1,6 @@
 """Product advisory checks and persistent, per-group alert delivery. No LLM calls."""
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 import hashlib
@@ -84,6 +84,7 @@ class Advisory:
     url: str
     cves: tuple = ()
     products: tuple = ()
+    description: str = ""
 
 
 @dataclass(frozen=True)
@@ -150,7 +151,8 @@ def parse_kev(raw):
         title = clean(f"{row.get('vendorProject', '')} {row.get('product', '')}")
         text = f"{title} {row.get('vulnerabilityName', '')} {row.get('shortDescription', '')}"
         result.append(Advisory(cve, title, clean(text, 16000), date_value(row.get("dateAdded")),
-                              4, f"https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext={cve}", (cve,)))
+                              4, f"https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext={cve}", (cve,),
+                              description=clean(row.get("shortDescription") or row.get("vulnerabilityName"), 16000)))
     return result
 
 
@@ -207,7 +209,7 @@ def parse_rss(raw):
         cves = tuple(sorted(set(x.upper() for x in CVE.findall(title + " " + body))))
         key = cves[0] if len(cves) == 1 else "advisory:" + hashlib.sha256(url.encode()).hexdigest()
         rank = rss_rank(title, body, child_text(entry, ["severity"]))
-        result.append(Advisory(key, title, title + " " + body, date, rank, url, cves))
+        result.append(Advisory(key, title, title + " " + body, date, rank, url, cves, description=body))
     return result
 
 
@@ -237,12 +239,25 @@ def select_advisories(items, settings, now):
         products = tuple(p for p in settings.products if matches_phrase(item.text, p))
         if not products:
             continue
-        item = Advisory(item.key, item.title, item.text, item.date, item.rank,
-                        item.url, item.cves, products)
+        item = replace(item, products=products)
         old = selected.get(item.key)
         if old is None or (item.rank, item.date) > (old.rank, old.date):
             selected[item.key] = item
     return tuple(sorted(selected.values(), key=lambda x: (x.rank, x.date, x.key), reverse=True))
+
+
+def brief_description(item):
+    for source in (item.description, item.title):
+        text = re.sub(r"(?:https?://|www\.)\S+", "", source, flags=re.I)
+        text = " ".join(text.split()).strip(" |:-")
+        if not text or CVE.fullmatch(text):
+            continue
+        sentences = re.split(r"(?<=[.!?])\s+", text, maxsplit=2)
+        summary = " ".join(sentences[:2]) if len(" ".join(sentences[:2])) <= 240 else sentences[0]
+        if len(summary) > 240:
+            return summary[:239].rsplit(" ", 1)[0] + "…"
+        return summary if summary.endswith((".", "!", "?")) else summary + "."
+    return "Източникът не предоставя описание."
 
 
 def format_report(scan, settings, alert=False):
@@ -254,10 +269,11 @@ def format_report(scan, settings, alert=False):
     else:
         lines = ["Няма намерени важни уязвимости за избраните продукти."]
     for item in scan.items[:settings.limit]:
-        label = ", ".join(item.cves[:3]) or item.title[:100]
-        severity = {2: "Висока", 3: "Критична", 4: "Активно използвана (CISA)"}[item.rank]
-        icon = {2: "🟡", 3: "🟠", 4: "🔴"}[item.rank]
-        lines += [f"{icon} {', '.join(clean(p, 40) for p in item.products[:3])} | {label} | {severity}", item.url]
+        icon = "🟠" if item.rank == 2 else "🔴"
+        labels = [", ".join(clean(p, 40) for p in item.products[:3]), *item.cves[:3]]
+        if item.rank == 4:
+            labels.append("CISA KEV")
+        lines += [f"{icon} {' · '.join(labels)}", brief_description(item)]
     if len(scan.items) > settings.limit:
         lines.append(f"Още: {len(scan.items) - settings.limit}.")
     if scan.failed:

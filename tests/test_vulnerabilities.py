@@ -96,7 +96,7 @@ class ParserTests(unittest.TestCase):
                          ["exploited", "critical-new", "critical-old", "high"])
         text = v.format_report(v.Scan(ordered), settings)
         icons = [line[0] for line in text.splitlines() if line.startswith(("🔴", "🟠", "🟡"))]
-        self.assertEqual(icons, ["🔴", "🟠", "🟠", "🟡"])
+        self.assertEqual(icons, ["🔴", "🔴", "🔴", "🟠"])
 
     def test_routing_literal_phrases_and_priority(self):
         with patch.object(config, 'VULN_KEYWORDS', ["/vuln", "провери уязвимости"], create=True):
@@ -109,7 +109,8 @@ class ParserTests(unittest.TestCase):
         settings = v.Settings()
         text = v.format_report(v.Scan((item(),), ("CERT-EU",)), settings)
         self.assertIn("CVE-2026-12345", text)
-        self.assertIn("Критична", text)
+        self.assertIn("Grafana vulnerability.", text)
+        self.assertNotIn("https://", text)
         self.assertIn("Непълна проверка", text)
         self.assertLess(len(text), 400)
         failed = v.format_report(v.Scan(failed=("CISA KEV", "CERT-EU")), settings)
