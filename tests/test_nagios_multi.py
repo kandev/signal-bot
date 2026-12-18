@@ -47,7 +47,7 @@ class MultiNagiosTests(unittest.IsolatedAsyncioTestCase):
         report = nagios.format_status_report(result)
         self.assertTrue(report.startswith('**A** · 1 инцидент\n'))
         self.assertIn('**C** · ⚫ недостъпен (HTTP 503)', report)
-        self.assertIn('🔴 same-host\n    🔴 ping', report)
+        self.assertEqual(report.count('🔴 same-host · отпаднал • ping'), 2)
         self.assertNotIn('Отговорили сървъри', report)
         self.assertNotIn('Всички хостове и услуги работят.', report)
         self.assertTrue(any(x[2].startswith('Digest ') for x in seen))

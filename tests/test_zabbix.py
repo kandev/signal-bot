@@ -25,7 +25,7 @@ class ZabbixTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIs(payload["params"]["monitored"], True)
                 self.assertEqual(payload["params"]["triggerids"], ["21", "22", "23"])
                 return httpx.Response(200, json={"result": [
-                    {"triggerid": "22", "hosts": [{"host": "disk-01"}]},
+                    {"triggerid": "22", "hosts": [{"host": "disk-01"}, {"name": "Web node"}]},
                     {"triggerid": "21", "hosts": [{"name": "Web node", "host": "web-01"}]},
                 ]})
             self.assertEqual(payload["method"], "problem.get")
@@ -58,7 +58,8 @@ class ZabbixTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(report.endswith("**C** · 0 инцидента"))
         self.assertIn("**B** · ⚫ недостъпен", report)
         self.assertLess(report.index("Service down"), report.index("Disk warning"))
-        self.assertIn("🔴 Web node · Service down", report.splitlines())
+        self.assertIn("🔴 Web node · Service down • Disk warning", report.splitlines())
+        self.assertEqual(report.count("Web node"), 1)
         self.assertIn("🟣 disk-01 · Disk warning", report.splitlines())
         self.assertNotIn("fixture-b", report)
         self.assertNotIn("Disabled", report)

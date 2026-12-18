@@ -5,12 +5,10 @@ import httpx
 
 import config
 from monitoring_errors import monitoring_error
-from monitoring_format import instance_header, literal
+from monitoring_format import SEVERITY_ICONS, host_lines, instance_header
 
 
 ZABBIX_COMMANDS = ("zabbix", "/zabbix", "zabbix status", "забикс", "забикс статус")
-# Not classified, Information, Warning, Average, High, Disaster
-SEVERITY_ICONS = ("⚪", "🔵", "🟣", "🟡", "🟠", "🔴")
 
 
 async def query_server(server):
@@ -59,7 +57,7 @@ async def query_server(server):
                 for trigger in payload.get("result", []):
                     names = [" ".join((h.get("name") or h.get("host") or "").split())
                              for h in trigger["hosts"]]
-                    hosts[str(trigger["triggerid"])] = ", ".join(sorted(set(filter(None, names))))
+                    hosts[str(trigger["triggerid"])] = sorted(set(filter(None, names)))
         if isinstance(payload, dict) and isinstance(payload.get("error"), dict):
             error = payload["error"]
             detail = f"{error.get('message', '')} {error.get('data', '')}".lower()
@@ -81,9 +79,9 @@ async def query_server(server):
             name = problem["name"]
             if not 0 <= severity < len(SEVERITY_ICONS) or not isinstance(name, str):
                 raise ValueError("Invalid Zabbix problem")
-            host = hosts[trigger_id] or "неизвестен хост"
+            affected = hosts[trigger_id] or [f"неизвестен хост (тригер {trigger_id})"]
             title = " ".join(name.split())[:120]
-            alarms.append((severity, int(problem["eventid"]), f"{host} · {title}"))
+            alarms.append((severity, int(problem["eventid"]), affected, title))
         return sorted(alarms, reverse=True), None
     except (asyncio.TimeoutError, httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError, TypeError, OSError, AttributeError) as exc:
         return None, monitoring_error(exc, stage)
@@ -106,5 +104,6 @@ async def zabbix_status():
             lines.append(instance_header(name, error=f"недостъпен ({error})"))
             continue
         lines.append(instance_header(name, len(alarms)))
-        lines.extend(f"{SEVERITY_ICONS[severity]} {literal(title)}" for severity, _, title in alarms)
+        lines.extend(host_lines((severity, host, title)
+                                for severity, _, affected, title in alarms for host in affected))
     return "\n".join(lines)

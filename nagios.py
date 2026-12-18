@@ -8,7 +8,7 @@ import time
 import httpx
 import config
 from monitoring_errors import monitoring_error
-from monitoring_format import instance_header, literal
+from monitoring_format import host_lines, instance_header
 
 COUNTS = ('total_incidents', 'critical', 'warning', 'unknown', 'host_incidents',
           'service_incidents', 'total_hosts', 'total_services', 'problem_hosts', 'problem_services')
@@ -166,8 +166,10 @@ async def get_nagios_problems():
 
 
 def format_status_report(n):
-    states = {'PENDING': '🔵', 'WARNING': '🟣', 'CRITICAL': '🔴',
-              'UNKNOWN': '⚪', 'DOWN': '🔴', 'UNREACHABLE': '🟠'}
+    ranks = {'PENDING': 1, 'WARNING': 2, 'CRITICAL': 5,
+             'UNKNOWN': 0, 'DOWN': 5, 'UNREACHABLE': 4}
+    host_states = {'DOWN': 'отпаднал', 'UNREACHABLE': 'недостъпен',
+                   'PENDING': 'в изчакване', 'UNKNOWN': 'неизвестно състояние'}
     lines = []
     for server in n['servers']:
         if lines:
@@ -179,11 +181,13 @@ def format_status_report(n):
             continue
         count = server['total_incidents']
         lines.append(instance_header(name, count))
+        alarms = []
         for p in n['incidents']:
             if p['server'] != name:
                 continue
-            label = p['host'] if p['type'] == 'host' else f"{p['host']} · {p['service']}"
-            lines.append(f"{states[p['state']]} {literal(label)}")
+            label = host_states[p['state']] if p['type'] == 'host' else p['service']
+            alarms.append((ranks[p['state']], p['host'], label))
             for s in p.get('affected_services', []):
-                lines.append(f"    {states[s['state']]} {literal(s['service'])}")
+                alarms.append((ranks[s['state']], p['host'], s['service']))
+        lines.extend(host_lines(alarms))
     return '\n'.join(lines)
