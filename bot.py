@@ -66,6 +66,9 @@ async def combined_status():
         return "Няма настроени сървъри."
 
     report = "\n\n".join(reports)
+    if not getattr(config, "OLLAMA_SUMMARY_ENABLED", True):
+        return report
+
     if not complete:
         fallback = f"Непълна проверка. Потвърдени инциденти: {total}."
     elif total:

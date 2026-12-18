@@ -36,6 +36,14 @@ class MonitoringStatusTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("**Zabbix** · 0 инцидента", report)
         self.assertIn("Непълна проверка", report)
 
+    async def test_disabled_summary_returns_only_report(self):
+        with patch.object(bot.config, "NAGIOS_SERVERS", []), \
+             patch.object(bot.config, "OLLAMA_SUMMARY_ENABLED", False), \
+             patch.object(bot, "zabbix_results", return_value=[("A", ([], None))]), \
+             patch.object(bot, "summarize_status") as summary:
+            self.assertEqual(await bot.combined_status(), "**A** · 0 инцидента")
+        summary.assert_not_awaited()
+
     async def test_summary_uses_current_report_once(self):
         with patch.object(bot.config, "NAGIOS_SERVERS", []), \
              patch.object(bot, "zabbix_results", return_value=[("A", ([], None))]) as fetch, \
