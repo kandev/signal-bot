@@ -113,6 +113,12 @@ OLLAMA_SSL_VERIFY=true
 
 Избери наличен модел от `ollama list`. При вътрешен сертификат задай `OLLAMA_CA_FILE`. Basic Auth за Ollama изисква HTTPS. Директният порт `11434` трябва да остане локален.
 
+### Диагностика на Ollama
+
+След първата заявка следи лога с `tail -F /opt/signal-bot/memory/ollama.log`. По подразбиране файлът е в `MEMORY_DIR`. За друг път задай `OLLAMA_LOG_FILE` в `/etc/signal-bot/ollama.env` и рестартирай услугата.
+
+Еднакво `id` свързва заявките за един отговор. `POST` показва модела и адреса, `HTTP` — статуса и времето, `EMPTY_RESPONSE` — празен отговор, `ERROR` — причината. Логът пази до три архива по 5 MiB. Съдържанието на разговорите и паролите се пропускат.
+
 ## Nagios
 
 В `config.py` настрой списъка `NAGIOS_SERVERS`:
