@@ -87,17 +87,21 @@ async def query_server(server):
         return None, monitoring_error(exc, stage)
 
 
-async def zabbix_status():
+async def zabbix_results():
     servers = getattr(config, "ZABBIX_SERVERS", [])
     if not servers:
-        return ""
+        return []
     names = [server.get("name") if isinstance(server, dict) else None for server in servers]
     if (any(not isinstance(name, str) or not name.strip() or not name.isprintable()
             for name in names) or len(set(names)) != len(names)):
-        return "ZABBIX_SERVERS изисква уникални имена."
+        return [("Zabbix", (None, "ZABBIX_SERVERS изисква уникални имена."))]
     results = await asyncio.gather(*(query_server(server) for server in servers))
+    return list(zip(names, results))
+
+
+async def zabbix_status():
     lines = []
-    for name, (alarms, error) in zip(names, results):
+    for name, (alarms, error) in await zabbix_results():
         if lines:
             lines.append("")
         if error is not None:

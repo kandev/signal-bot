@@ -165,9 +165,11 @@ async def get_nagios_problems():
             'incidents':[p for r in good for p in r['incidents']]}
 
 
+NAGIOS_RANKS = {'PENDING': 1, 'WARNING': 2, 'CRITICAL': 5,
+                'UNKNOWN': 0, 'DOWN': 5, 'UNREACHABLE': 4}
+
+
 def format_status_report(n):
-    ranks = {'PENDING': 1, 'WARNING': 2, 'CRITICAL': 5,
-             'UNKNOWN': 0, 'DOWN': 5, 'UNREACHABLE': 4}
     host_states = {'DOWN': 'отпаднал', 'UNREACHABLE': 'недостъпен',
                    'PENDING': 'в изчакване', 'UNKNOWN': 'неизвестно състояние'}
     lines = []
@@ -186,8 +188,8 @@ def format_status_report(n):
             if p['server'] != name:
                 continue
             label = host_states[p['state']] if p['type'] == 'host' else p['service']
-            alarms.append((ranks[p['state']], p['host'], label))
+            alarms.append((NAGIOS_RANKS[p['state']], p['host'], label))
             for s in p.get('affected_services', []):
-                alarms.append((ranks[s['state']], p['host'], s['service']))
+                alarms.append((NAGIOS_RANKS[s['state']], p['host'], s['service']))
         lines.extend(host_lines(alarms))
     return '\n'.join(lines)

@@ -4,10 +4,28 @@ from unittest.mock import AsyncMock, patch
 import httpx
 
 import bot
+import monitoring
+from intent_router import detect_intent
 from monitoring_errors import monitoring_error
 
 
 class MonitoringStatusTests(unittest.IsolatedAsyncioTestCase):
+    async def test_analysis_uses_both_systems(self):
+        for question in ("анализирай алармите", "проблеми в Забикс", "Zabbix alarms"):
+            self.assertEqual(detect_intent(question), "nagios")
+        nagios = {"servers": [{"server": "A", "ok": True}],
+                  "incidents": [{"server": "A", "host": "web", "state": "DOWN"}]}
+        zabbix = [("B", ([(5, 1, ["web"], "Offline")], None)), ("C", (None, "HTTP 403"))]
+        with patch.object(monitoring.config, "NAGIOS_SERVERS", [{"name": "A"}]), \
+             patch.object(monitoring, "get_nagios_problems", return_value=nagios), \
+             patch.object(monitoring, "zabbix_results", return_value=zabbix):
+            data = await monitoring.get_monitoring_problems()
+        for system in ("Nagios", "Zabbix"):
+            instance = data["systems"][system][0]
+            self.assertEqual(instance["count"], 1)
+            self.assertEqual(instance["incidents"][0]["checks"][0]["severity"], 5)
+        self.assertEqual(data["systems"]["Zabbix"][1]["error"], "HTTP 403")
+
     async def test_one_system_failure_keeps_other_report(self):
         with patch.object(bot, "get_nagios_problems", new=AsyncMock(side_effect=ValueError)), \
              patch.object(bot, "zabbix_status", new=AsyncMock(return_value="Zabbix · 2 аларми")):

@@ -24,7 +24,7 @@ from memory import (
     load_system_memory,
     load_system_prompt,
 )
-from nagios import get_nagios_problems
+from monitoring import get_monitoring_problems
 from weather import get_weather
 from web_settings import WEB_ENABLED, WEB_SEARCH_ENABLED, WEB_MAX_TOOL_ROUNDS, WEB_MAX_TOOL_CALLS
 from web_tools import fetch_webpage, search_web, user_urls, parse_public_url
@@ -53,16 +53,14 @@ def ollama_connection():
     return url, auth, verify
 
 
-NAGIOS_TOOLS = [
+MONITORING_TOOLS = [
     {
         "type": "function",
         "function": {
-            "name": "get_nagios_problems",
+            "name": "get_monitoring_problems",
             "description": (
-                "Return current Nagios monitoring problems from all configured servers. "
-                "Report failed servers explicitly; zero incidents is not proof of health if any server failed. "
-                "This tool is available only after the Python intent "
-                "router has classified the CURRENT USER REQUEST as Nagios."
+                "Get current incidents from configured Nagios and Zabbix instances. "
+                "Report errors separately. Severity 5 is highest, 0 is unknown."
             ),
             "parameters": {
                 "type": "object",
@@ -226,7 +224,7 @@ def tools_for_intent(intent):
         return WEATHER_TOOLS
 
     if intent == "nagios":
-        return NAGIOS_TOOLS
+        return MONITORING_TOOLS
 
     return []
 
@@ -376,8 +374,8 @@ async def ask_ollama(
 
     for name, arguments in validated:
         print(f"Ollama requested tool: {name}")
-        if name == "get_nagios_problems":
-            result = await get_nagios_problems()
+        if name == "get_monitoring_problems":
+            result = await get_monitoring_problems()
         elif name == "get_default_weather":
             result = await get_weather(DEFAULT_WEATHER_LOCATION)
         else:

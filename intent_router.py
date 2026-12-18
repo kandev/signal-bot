@@ -80,7 +80,8 @@ FORECAST_WEATHER_CONTEXT = [
 
 
 NAGIOS_PATTERNS = [
-    r"\bnagios\b",
+    r"\b(?:nagios|zabbix|забикс|заббикс)\b",
+    r"\b(?:анализ|анализирай)\s+(?:на\s+)?алармите\b",
     r"\bnagios\s+status\b",
     r"\bnagios\s+alarms?\b",
     r"\bmonitoring\s+(?:status|problems?|alarms?|issues?)\b",
@@ -182,7 +183,7 @@ def detect_weather(text):
 
 def detect_nagios(text):
     normalized_lower = normalize(text).lower()
-    if re.match(r"^(?:what is|what does|how to install|how to configure|explain|какво е|какво представлява|как се инсталира|как да конфигурирам)\s+", normalized_lower) and re.search(r"\b(?:nagios|нагиос)\b", normalized_lower) and not re.search(r"\b(?:status|problems?|alarms?|статус|проблеми|аларми)\b", normalized_lower):
+    if re.match(r"^(?:what is|what does|how to install|how to configure|explain|какво е|какво представлява|как се инсталира|как да конфигурирам)\s+", normalized_lower) and re.search(r"\b(?:nagios|нагиос|zabbix|забикс|заббикс)\b", normalized_lower) and not re.search(r"\b(?:status|problems?|alarms?|статус|проблеми|аларми)\b", normalized_lower):
         return False
 
     return (

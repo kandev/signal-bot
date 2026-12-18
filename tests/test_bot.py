@@ -134,7 +134,7 @@ class ToolTests(unittest.IsolatedAsyncioTestCase):
         p=patch.object(ollama,'build_messages',side_effect=lambda *a:[{'role':'user','content':'question'}]);p.start();self.addCleanup(p.stop)
         self.post=AsyncMock();p=patch.object(ollama,'post_ollama',self.post);p.start();self.addCleanup(p.stop)
         self.weather=AsyncMock(return_value={'current':{'temperature':22}});p=patch.object(ollama,'get_weather',self.weather);p.start();self.addCleanup(p.stop)
-        self.nagios=AsyncMock(return_value={'total_incidents':0});p=patch.object(ollama,'get_nagios_problems',self.nagios);p.start();self.addCleanup(p.stop)
+        self.nagios=AsyncMock(return_value={'systems':{}});p=patch.object(ollama,'get_monitoring_problems',self.nagios);p.start();self.addCleanup(p.stop)
 
     async def test_normal_has_no_tools(self):
         self.post.return_value=response('coffee')
@@ -151,7 +151,7 @@ class ToolTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(RuntimeError): await ollama.ask_ollama('weather','key','weather')
 
     async def test_wrong_family_no_partial_execution(self):
-        self.post.return_value=response(calls=[call('get_default_weather'),call('get_nagios_problems')])
+        self.post.return_value=response(calls=[call('get_default_weather'),call('get_monitoring_problems')])
         with self.assertRaises(RuntimeError): await ollama.ask_ollama('weather','key','weather')
         self.weather.assert_not_awaited(); self.nagios.assert_not_awaited()
 
@@ -176,7 +176,7 @@ class ToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.weather.await_count,1)
 
     async def test_successful_nagios(self):
-        self.post.side_effect=[response(calls=[call('get_nagios_problems')]),response('OK')]
+        self.post.side_effect=[response(calls=[call('get_monitoring_problems')]),response('OK')]
         self.assertEqual(await ollama.ask_ollama('any problems','key','nagios'),'OK')
         self.nagios.assert_awaited_once();self.weather.assert_not_awaited()
         for c in self.post.call_args_list:
