@@ -23,13 +23,14 @@ from nagios import (
     format_status_report,
     get_nagios_problems,
 )
-from ollama import ask_ollama
+from ollama import ask_ollama, summarize_status
+from monitoring_format import literal
 from signal_client import (
     find_group,
     send_signal,
 )
 from vulnerabilities import VulnerabilityMonitor
-from zabbix import ZABBIX_COMMANDS, zabbix_status
+from zabbix import ZABBIX_COMMANDS, format_zabbix_report, zabbix_results, zabbix_status
 
 vulnerability_monitor = VulnerabilityMonitor()
 
@@ -37,16 +38,48 @@ vulnerability_monitor = VulnerabilityMonitor()
 async def combined_status():
     async def nagios_status():
         if getattr(config, "NAGIOS_SERVERS", None) == []:
-            return ""
-        return format_status_report(await get_nagios_problems())
+            return "", 0, True
+        data = await get_nagios_problems()
+        return format_status_report(data), data["total_incidents"], data["complete"]
 
-    reports = await asyncio.gather(nagios_status(), zabbix_status(), return_exceptions=True)
-    return "\n\n".join(
-        f"{name} · проверката не успя. Провери настройките."
-        if isinstance(report, Exception) else report
-        for name, report in zip(("Nagios", "Zabbix"), reports)
-        if report
-    ) or "Няма настроени сървъри."
+    async def zabbix_report():
+        results = await zabbix_results()
+        count = sum(len(alarms) for _, (alarms, error) in results if error is None)
+        complete = all(error is None for _, (_, error) in results)
+        return format_zabbix_report(results), count, complete
+
+    results = await asyncio.gather(nagios_status(), zabbix_report(), return_exceptions=True)
+    reports = []
+    total = 0
+    complete = True
+    for name, result in zip(("Nagios", "Zabbix"), results):
+        if isinstance(result, Exception):
+            reports.append(f"{name} · проверката не успя. Провери настройките.")
+            complete = False
+            continue
+        report, count, success = result
+        if report:
+            reports.append(report)
+        total += count
+        complete = complete and success
+    if not reports:
+        return "Няма настроени сървъри."
+
+    report = "\n\n".join(reports)
+    if not complete:
+        fallback = f"Непълна проверка. Потвърдени инциденти: {total}."
+    elif total:
+        fallback = f"Активни инциденти: {total}."
+    else:
+        fallback = "Няма аларми! Браво, екип — заслужихте си почивка и нещо вкусно! 🌹"
+    if not complete and not total:
+        return report + "\n\n" + fallback
+    try:
+        summary = await asyncio.wait_for(summarize_status(report, total, complete), timeout=15)
+    except Exception as exc:
+        print(f"Status summary: {type(exc).__name__}")
+        summary = fallback
+    return report + "\n\n" + literal(summary)
 
 
 SIGNAL_WS = (

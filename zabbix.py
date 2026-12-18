@@ -100,8 +100,12 @@ async def zabbix_results():
 
 
 async def zabbix_status():
+    return format_zabbix_report(await zabbix_results())
+
+
+def format_zabbix_report(results):
     lines = []
-    for name, (alarms, error) in await zabbix_results():
+    for name, (alarms, error) in results:
         if lines:
             lines.append("")
         if error is not None:
