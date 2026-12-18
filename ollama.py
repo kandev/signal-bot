@@ -1,4 +1,7 @@
+import asyncio
 import json
+import os
+import config
 import time
 from ollama_log import log_event, trace_request
 from monitoring_errors import monitoring_error
@@ -318,7 +321,15 @@ async def post_ollama(payload):
 
 async def summarize_status(report, total, complete):
     with trace_request("status_summary"):
-        return await _summarize_status(report, total, complete)
+        timeout = int(os.getenv("OLLAMA_SUMMARY_TIMEOUT", getattr(config, "OLLAMA_SUMMARY_TIMEOUT", 60)))
+        if timeout <= 0:
+            raise ValueError("OLLAMA_SUMMARY_TIMEOUT must be positive")
+        log_event("SUMMARY_LIMIT", timeout_s=timeout)
+        try:
+            return await asyncio.wait_for(_summarize_status(report, total, complete), timeout=timeout)
+        except asyncio.TimeoutError:
+            log_event("SUMMARY_TIMEOUT", timeout_s=timeout)
+            raise
 
 
 async def _summarize_status(report, total, complete):

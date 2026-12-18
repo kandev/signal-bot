@@ -75,7 +75,7 @@ async def combined_status():
     if not complete and not total:
         return report + "\n\n" + fallback
     try:
-        summary = await asyncio.wait_for(summarize_status(report, total, complete), timeout=15)
+        summary = await summarize_status(report, total, complete)
     except Exception as exc:
         print(f"Status summary: {type(exc).__name__}")
         summary = fallback

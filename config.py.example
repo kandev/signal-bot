@@ -52,6 +52,7 @@ OLLAMA_THINK = False
 
 # 10 minutes, useful on the old CPU for slower requests.
 OLLAMA_TIMEOUT = 600.0
+OLLAMA_SUMMARY_TIMEOUT = 60
 
 # Each server has an independent endpoint and authentication. Add more entries as needed.
 NAGIOS_TIMEOUT = 10.0
