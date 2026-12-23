@@ -6,6 +6,18 @@ import nagios
 
 
 class MultiNagiosTests(unittest.IsolatedAsyncioTestCase):
+    def test_ignored_hosts_and_services(self):
+        for flag, value in (("problem_has_been_acknowledged", True), ("checks_enabled", False),
+                            ("notifications_enabled", "0"), ("scheduled_downtime_depth", "2")):
+            with self.subTest(flag=flag):
+                hosts = {"a": {"status": 4, flag: value}, "b": {"status": 2}}
+                services = {"a": {"ping": {"status": 16}},
+                            "b": {"disk": {"status": 16, flag: value}, "cpu": {"status": 4}}}
+                report = nagios.parse_lists({"data": {"servicelist": services}},
+                                            {"data": {"hostlist": hosts}}, "test")
+                self.assertEqual(report["total_incidents"], 1)
+                self.assertEqual(report["incidents"][0]["service"], "cpu")
+
     def test_freshness(self):
         now = 1800000000
         data = {'result': {'query_time': now * 1000, 'last_data_update': (now - 301) * 1000}}

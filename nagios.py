@@ -83,23 +83,39 @@ def freshness_warning(payload, now):
     return ''
 
 
+def ignored(entry):
+    disabled = (False, "0", "false")
+    return (
+        entry.get("problem_has_been_acknowledged") in (True, "1", "true")
+        or int(entry.get("scheduled_downtime_depth") or 0) > 0
+        or entry.get("notifications_enabled") in disabled
+        or entry.get("checks_enabled") in disabled
+        or entry.get("active_checks_enabled") in disabled
+    )
+
+
 def parse_lists(sd, hd, name):
     services, hosts = sd['data']['servicelist'], hd['data']['hostlist']
     if not isinstance(services, dict) or not isinstance(hosts, dict):
         raise ValueError('Invalid Nagios status lists')
     host_problems, service_problems = [], []
+    ignored_hosts = {host for host, entry in hosts.items() if ignored(entry)}
     total_services = 0
     for host, entries in services.items():
         if not isinstance(entries, dict):
             raise ValueError('Invalid Nagios service entries')
         for service, svc in entries.items():
             total_services += 1
+            if host in ignored_hosts or ignored(svc):
+                continue
             status = svc.get('status')
             if type(status) is int and status == 2:
                 continue
             state = {1:'PENDING',4:'WARNING',8:'UNKNOWN',16:'CRITICAL'}.get(status, 'UNKNOWN') if type(status) is int else 'UNKNOWN'
             service_problems.append({'server':name, 'type':'service', 'host':host, 'service':service, 'state':state, 'output':svc.get('plugin_output','')})
     for host, entry in hosts.items():
+        if host in ignored_hosts:
+            continue
         status = entry.get('status')
         if type(status) is int and status == 2:
             continue

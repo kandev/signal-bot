@@ -23,13 +23,16 @@ class ZabbixTests(unittest.IsolatedAsyncioTestCase):
             payload = json.loads(request.content)
             if payload["method"] == "trigger.get":
                 self.assertIs(payload["params"]["monitored"], True)
-                self.assertEqual(payload["params"]["triggerids"], ["21", "22", "23"])
+                self.assertEqual(payload["params"]["triggerids"], ["21", "22", "23", "26"])
                 return httpx.Response(200, json={"result": [
+                    {"triggerid": "26", "hosts": [{"host": "maintenance", "maintenance_status": "1"}]},
                     {"triggerid": "22", "hosts": [{"host": "disk-01"}, {"name": "Web node"}]},
                     {"triggerid": "21", "hosts": [{"name": "Web node", "host": "web-01"}]},
                 ]})
             self.assertEqual(payload["method"], "problem.get")
             self.assertIs(payload["params"]["recent"], False)
+            self.assertIs(payload["params"]["suppressed"], False)
+            self.assertIs(payload["params"]["acknowledged"], False)
             if request.url.host == "c.example.com":
                 self.assertEqual(request.url.scheme, "http")
                 return httpx.Response(200, json={"result": []})
@@ -41,6 +44,9 @@ class ZabbixTests(unittest.IsolatedAsyncioTestCase):
                 {"name": "Disk warning", "severity": "2", "eventid": "12", "objectid": "22"},
                 {"name": "Service down", "severity": "5", "eventid": "11", "objectid": "21"},
                 {"name": "Disabled", "severity": "5", "eventid": "13", "objectid": "23"},
+                {"name": "Muted", "severity": "5", "eventid": "14", "objectid": "24", "suppressed": "1"},
+                {"name": "Ack", "severity": "5", "eventid": "15", "objectid": "25", "acknowledged": 1},
+                {"name": "Maintenance", "severity": "5", "eventid": "16", "objectid": "26"},
             ]})
 
         with patch.object(zabbix.config, "ZABBIX_SERVERS", servers, create=True), patch.object(

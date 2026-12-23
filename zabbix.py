@@ -43,20 +43,28 @@ async def query_server(server):
 
             payload = await api("problem.get", {
                 "recent": False, "source": 0, "object": 0,
-                "output": ["name", "severity", "eventid", "objectid"],
+                "acknowledged": False, "suppressed": False,
+                "output": ["name", "severity", "eventid", "objectid", "acknowledged", "suppressed"],
             })
             problems = payload.get("result")
+            if isinstance(problems, list):
+                problems = [problem for problem in problems
+                            if int(problem.get("acknowledged", 0)) == 0
+                            and int(problem.get("suppressed", 0)) == 0]
             hosts = {}
             if isinstance(problems, list) and problems:
                 payload = await api("trigger.get", {
                     "triggerids": sorted({str(p["objectid"]) for p in problems}),
                     "monitored": True,
                     "output": ["triggerid"],
-                    "selectHosts": ["host", "name"],
+                    "selectHosts": ["host", "name", "status", "maintenance_status"],
                 })
                 for trigger in payload.get("result", []):
-                    names = [" ".join((h.get("name") or h.get("host") or "").split())
-                             for h in trigger["hosts"]]
+                    active = [h for h in trigger["hosts"]
+                              if int(h.get("status", 0)) == 0 and int(h.get("maintenance_status", 0)) == 0]
+                    if trigger["hosts"] and not active:
+                        continue
+                    names = [" ".join((h.get("name") or h.get("host") or "").split()) for h in active]
                     hosts[str(trigger["triggerid"])] = sorted(set(filter(None, names)))
         if isinstance(payload, dict) and isinstance(payload.get("error"), dict):
             error = payload["error"]
